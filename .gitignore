@@ -1,0 +1,72 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+backend/.venv/
+.pytest_cache/
+
+# Databases & local data
+*.db
+*.sqlite3
+
+# SafeHer exports & datasets (Privacy-preserving)
+backend/exports/
+*.csv
+*.parquet
+
+# Android
+.gradle/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+*.apk
+*.aab
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+*.DS_Store
+Thumbs.db
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment secrets
+.env
+.env.*
+
+# Android build files
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Node dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+
+# Environment files and secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example

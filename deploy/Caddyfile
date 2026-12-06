@@ -1,0 +1,31 @@
+# Caddyfile for SafeHer+ Production Deployment
+# Automatically provisions and renews Let's Encrypt / ZeroSSL TLS certificates
+
+api.safeher.org {
+    # Reverse proxy traffic to the FastAPI backend container
+    reverse_proxy api:8000 {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # Strict Transport Security (HSTS) - 1 year with preload
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    
+    # Modern Security Headers
+    header X-Content-Type-Options "nosniff"
+    header X-Frame-Options "DENY"
+    header Referrer-Policy "strict-origin-when-cross-origin"
+    header Content-Security-Policy "default-src 'self'; frame-ancestors 'none';"
+    header -Server
+
+    # Compression for low-bandwidth mobile responses
+    encode gzip zstd
+
+    # Logging format
+    log {
+        output stdout
+        format json
+    }
+}
+

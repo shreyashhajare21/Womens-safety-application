@@ -1,0 +1,26 @@
+[Unit]
+Description=SafeHer+ AI Safety Backend API
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=safeher
+Group=safeher
+WorkingDirectory=/opt/safeher/backend
+EnvironmentFile=/opt/safeher/backend/.env.production
+ExecStart=/opt/safeher/backend/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000 --workers 4 --proxy-headers
+Restart=always
+RestartSec=5s
+KillMode=process
+
+# Hardened sandboxing settings
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/safeher/backend/safeher.db /opt/safeher/backend/logs
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+

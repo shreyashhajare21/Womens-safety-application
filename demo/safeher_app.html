@@ -1,0 +1,2891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SafeHer+ | Autonomous Safety Dashboard</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{
+  --pink:#e6265b; --pink-dark:#b81447; --bg:#0f0f16; --card:#1a1a26; --card2:#21212f;
+  --text:#f1f1f6; --muted:#9a9aab;
+  --normal:#3ecf8e; --slight:#7fd858; --elevated:#f0b93d; --high:#ff8a3d; --critical:#ff3d5a;
+}
+*{box-sizing:border-box;}
+body{margin:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);}
+.app{max-width:460px;margin:0 auto;min-height:100vh;background:var(--bg);position:relative;}
+header{padding:16px 18px 10px;display:flex;align-items:center;justify-content:space-between;}
+header h1{font-size:18px;margin:0;}
+header h1 span{color:var(--pink);}
+.netbar{display:flex;gap:6px;padding:0 18px 10px;}
+.netbtn{flex:1;text-align:center;font-size:10.5px;padding:6px 4px;border-radius:9px;background:var(--card2);color:var(--muted);cursor:pointer;border:1px solid transparent;}
+.netbtn.active{background:var(--pink);color:#fff;font-weight:700;}
+.tabs{display:flex;background:var(--card);margin:0 14px;border-radius:14px;padding:4px;gap:3px;overflow-x:auto;}
+.tab{flex:1;text-align:center;padding:8px 3px;font-size:11px;color:var(--muted);border-radius:10px;cursor:pointer;white-space:nowrap;}
+.tab.active{background:var(--pink);color:#fff;font-weight:700;}
+.screen{padding:14px 16px 30px;display:none;flex-direction:column;gap:12px;}
+.screen.active{display:flex;}
+.card{background:var(--card);border-radius:16px;padding:15px;}
+.card h3{margin:0 0 8px;font-size:12.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.4px;}
+.row{display:flex;align-items:center;justify-content:space-between;}
+
+/* risk gauge */
+.gauge-wrap{display:flex;flex-direction:column;align-items:center;gap:8px;}
+.gauge{width:150px;height:150px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;position:relative;transition:.4s;}
+.gauge .lvl{font-size:13px;font-weight:800;letter-spacing:.5px;}
+.gauge .score{font-size:26px;font-weight:800;}
+.badge{font-size:10.5px;padding:4px 10px;border-radius:20px;font-weight:700;}
+.factor{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid #29293a;font-size:12.5px;}
+.factor:last-child{border:none;}
+.fbar-wrap{width:90px;height:6px;background:#2b2b3c;border-radius:6px;overflow:hidden;}
+.fbar{height:100%;border-radius:6px;}
+input[type=range]{width:100%;accent-color:var(--pink);}
+.slabel{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:2px;}
+.map-wrap{position:relative;}
+#map, #zoneMap{height:320px;border-radius:14px;overflow:hidden;width:100%;}
+.map-wrap.fullscreen{position:fixed;inset:0;z-index:200;background:var(--bg);padding:14px;border-radius:0;}
+.map-wrap.fullscreen #map, .map-wrap.fullscreen #zoneMap{height:calc(100vh - 28px);border-radius:10px;}
+.map-expand-btn{position:absolute;top:10px;right:10px;z-index:10;background:rgba(20,20,30,.85);color:#fff;border:1px solid #3a3a4a;
+  border-radius:9px;padding:6px 10px;font-size:11px;cursor:pointer;}
+.map-legend{display:flex;gap:14px;font-size:10.5px;color:var(--muted);margin-top:8px;flex-wrap:wrap;}
+.map-legend span{display:flex;align-items:center;gap:5px;}
+.map-legend .sw{width:14px;height:3px;border-radius:2px;display:inline-block;}
+.sparkline{width:100%;height:52px;background:var(--card2);border-radius:10px;}
+.btn{background:var(--pink);color:#fff;border:none;padding:10px 14px;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;width:100%;}
+.btn.secondary{background:var(--card2);color:var(--text);}
+.btn.ghost{background:transparent;border:1px solid #3a3a4a;color:var(--text);}
+input[type=text]{background:var(--card2);border:1px solid #33333f;color:var(--text);padding:9px 10px;border-radius:10px;font-size:13px;width:100%;}
+.contact{display:flex;align-items:center;justify-content:space-between;background:var(--card2);padding:9px 12px;border-radius:12px;margin-top:7px;}
+.contact .name{font-size:13px;font-weight:600;} .contact .num{font-size:11px;color:var(--muted);}
+.log-item{padding:9px 0;border-bottom:1px solid #26262f;font-size:12px;}
+.log-item:last-child{border:none;}
+.log-item .h{display:flex;justify-content:space-between;font-weight:700;margin-bottom:3px;}
+.log-item .factors{color:var(--muted);font-size:11px;line-height:1.5;}
+.countdown-banner{position:fixed;top:0;left:0;right:0;max-width:460px;margin:0 auto;background:var(--critical);
+  color:#fff;padding:14px 18px;transform:translateY(-140%);transition:.3s;z-index:60;text-align:center;}
+.countdown-banner.show{transform:translateY(0);}
+.countdown-banner .n{font-size:28px;font-weight:900;margin:4px 0;}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.stat{background:var(--card2);border-radius:12px;padding:12px;text-align:center;}
+.stat .v{font-size:22px;font-weight:800;} .stat .l{font-size:10.5px;color:var(--muted);margin-top:2px;}
+.pill{font-size:10.5px;padding:4px 9px;border-radius:20px;background:var(--card2);}
+footer{position:sticky;bottom:0;background:var(--card);padding:8px 10px;display:flex;justify-content:space-around;border-top:1px solid #26262f;}
+.navbtn{background:none;border:none;color:var(--muted);font-size:10px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;}
+.navbtn.active{color:var(--pink);}
+.toast{position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid #3a3a48;
+  padding:10px 16px;border-radius:12px;font-size:12px;opacity:0;transition:.3s;pointer-events:none;max-width:390px;text-align:center;z-index:40;}
+.toast.show{opacity:1;bottom:80px;}
+small.disclaimer{color:var(--muted);font-size:10px;line-height:1.4;display:block;text-align:center;}
+/* Trend & Adaptive Monitoring Styles */
+.chip-group{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;}
+.chip{font-size:11px;padding:5px 11px;border-radius:14px;background:var(--card2);border:1px solid #323245;color:var(--muted);cursor:pointer;white-space:nowrap;transition:.2s;}
+.chip:hover{border-color:#5a5a75;}
+.chip.active{background:var(--pink);color:#fff;border-color:var(--pink);font-weight:700;}
+.chip.secondary-active{background:#818cf8;color:#fff;border-color:#818cf8;font-weight:700;}
+.badge-confirmed{background:rgba(255,61,90,.18);color:#ff3d5a;border:1px solid rgba(255,61,90,.4);padding:3px 8px;border-radius:12px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;gap:4px;}
+.badge-estimate{background:rgba(56,189,248,.15);color:#38bdf8;border:1px solid rgba(56,189,248,.35);padding:3px 8px;border-radius:12px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;gap:4px;}
+.trend-canvas{width:100%;height:150px;background:#13131c;border-radius:12px;border:1px solid #272738;display:block;}
+.legend-dot{width:8px;height:8px;border-radius:50%;display:inline-block;}
+.privacy-box{background:rgba(240,185,61,.08);border:1px solid rgba(240,185,61,.25);border-radius:12px;padding:10px 12px;font-size:11px;color:#f3f3f3;line-height:1.4;margin-top:10px;}
+.page-btn{padding:6px 12px;font-size:11px;border-radius:8px;background:var(--card2);color:var(--text);border:1px solid #3a3a4a;cursor:pointer;}
+.page-btn:disabled{opacity:0.4;cursor:not-allowed;}
+/* Factor explanation cards */
+.factor-explain{display:flex;flex-direction:column;gap:2px;padding:7px 0;border-bottom:1px solid #29293a;}
+.factor-explain:last-child{border:none;}
+.factor-explain .fe-row{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;}
+.factor-explain .fe-name{font-weight:600;display:flex;align-items:center;gap:6px;}
+.factor-explain .fe-bar{height:5px;border-radius:4px;margin-top:3px;transition:width .4s;}
+.factor-explain .fe-desc{font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.4;}
+.factor-explain .fe-tag{font-size:9.5px;padding:2px 6px;border-radius:8px;font-weight:700;}
+/* History item factor mini-bars */
+.hist-factors{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;}
+.hist-factor-chip{font-size:10px;padding:2px 7px;border-radius:8px;background:var(--card2);border:1px solid #33334a;display:flex;align-items:center;gap:4px;}
+.hist-factor-chip .hfc-bar{display:inline-block;width:28px;height:3px;border-radius:3px;vertical-align:middle;}
+/* Velocity arrow */
+.velocity-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:3px 8px;border-radius:10px;}
+/* Offline sync queue badge */
+.sync-badge{background:rgba(248,183,3,.15);border:1px solid rgba(248,183,3,.4);color:#fbbf24;font-size:10px;padding:3px 8px;border-radius:10px;font-weight:700;}
+/* Factor explanation toggle in history */
+.factors-toggle{font-size:10px;color:#818cf8;cursor:pointer;margin-top:3px;display:inline-block;user-select:none;}
+.factors-detail{display:none;margin-top:6px;padding:8px 10px;background:#13131c;border-radius:10px;border:1px solid #272738;}
+.factors-detail.open{display:block;}
+/* Retention progress bar */
+.retention-bar-wrap{background:#1e1e2e;border-radius:6px;height:6px;margin-top:6px;overflow:hidden;}
+.retention-bar{height:100%;border-radius:6px;transition:width .5s;background:linear-gradient(90deg,#3ecf8e,#f0b93d,#ff3d5a);}
+/* Sync status */
+.sync-row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:11px;}
+.dot-green{width:7px;height:7px;border-radius:50%;background:#3ecf8e;display:inline-block;margin-right:5px;}
+.dot-yellow{width:7px;height:7px;border-radius:50%;background:#f0b93d;display:inline-block;margin-right:5px;}
+</style>
+</head>
+<body>
+<div class="countdown-banner" id="countdownBanner">
+  <div id="countdownTitle">⚠️ CRITICAL RISK DETECTED — auto-alerting contacts in</div>
+  <div class="n" id="countdownN">15</div>
+  <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+    <button class="btn ghost" style="width:auto;padding:6px 18px;" id="cancelCountdownBtn">I'm safe — cancel</button>
+    <button class="btn secondary" style="width:auto;padding:6px 14px;" id="silenceCountdownAlarmBtn">🔇 Silence Alarm</button>
+  </div>
+</div>
+
+<div class="app">
+  <header>
+    <h1>Safe<span>Her+</span></h1>
+    <div class="pill" id="modePill">🟢 Auto-monitoring</div>
+  </header>
+
+  <div class="netbar">
+    <div class="netbtn active" data-net="online">📶 Online</div>
+    <div class="netbtn" data-net="sms">📱 Cellular only (SMS)</div>
+    <div class="netbtn" data-net="offline">🚫 No signal</div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="dash">Dashboard</div>
+    <div class="tab" data-tab="trends">Trends</div>
+    <div class="tab" data-tab="journey">Journey</div>
+    <div class="tab" data-tab="zones">Risk Map</div>
+    <div class="tab" data-tab="incidents">History</div>
+    <div class="tab" data-tab="admin">Admin</div>
+    <div class="tab" data-tab="contacts">Contacts</div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div class="screen active" id="dash">
+    <div class="card">
+      <h3>Current Risk Level</h3>
+      <div class="gauge-wrap">
+        <div class="gauge" id="gauge">
+          <div class="lvl" id="gaugeLvl">NORMAL</div>
+          <div class="score" id="gaugeScore">0.08</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>AI Risk Explanation</h3>
+      <div id="factorsList"></div>
+      <p style="font-size:11px;color:var(--muted);margin-top:8px;" id="explanationText"></p>
+    </div>
+
+    <div class="card">
+      <h3>Live Detection Systems</h3>
+      <p style="font-size:11px;color:var(--muted);margin:0 0 10px;">These use your actual device — not a simulation. Voice detection starts automatically on this page (first tap anywhere); motion &amp; GPS start on their own buttons. Each falls back to the manual sliders below if unavailable.</p>
+
+      <div class="row" style="margin-bottom:8px;">
+        <span style="font-size:12.5px;">🎙️ Voice Distress ("save me", "help", "bachao"…)</span>
+        <span class="pill" id="voiceStatusPill">Off</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn secondary" id="voiceToggleBtn" style="flex:1;min-width:160px;">Enable Voice Detection</button>
+        <button class="btn secondary" id="testAlarmBtn" style="width:auto;padding:8px 12px;">🔊 Test Alarm</button>
+        <button class="btn secondary" id="stopAlarmBtn" style="width:auto;padding:8px 12px;display:none;background:var(--critical);color:#fff;">🔇 Stop Alarm</button>
+      </div>
+
+      <!-- Privacy & Permission Disclosure Accordion -->
+      <div style="margin-top:8px;padding:8px 10px;background:var(--card2);border-radius:10px;font-size:10.5px;border:1px solid #2a2a3c;">
+        <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;" onclick="const d = document.getElementById('voicePrivacyDetails'); d.style.display = (d.style.display === 'block') ? 'none' : 'block';">
+          <span style="color:#818cf8;font-weight:600;">🔒 Privacy &amp; Microphone Notice (Zero-Knowledge)</span>
+          <span style="color:var(--muted);font-size:10px;">▼ Details</span>
+        </div>
+        <div id="voicePrivacyDetails" style="display:none;margin-top:6px;color:var(--muted);line-height:1.4;">
+          <p style="margin:3px 0;">• <b>No Audio Recording:</b> Raw audio waveforms are processed ephemerally in-memory. Zero audio files or recordings are stored on your device or sent to our servers.</p>
+          <p style="margin:3px 0;">• <b>Anti-Accidental Trigger:</b> Ordinary conversation ("save money", "help with homework") is filtered out. Contextual risk is evaluated before escalating.</p>
+          <p style="margin:3px 0;">• <b>Revocable Anytime:</b> You can disable microphone listening instantly via the toggle above.</p>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+        <div>
+          <label style="font-size:10.5px;color:var(--muted);display:block;margin-bottom:2px;">Emergency Action</label>
+          <select id="voiceActionSelect" style="background:var(--card2);border:1px solid #33333f;color:var(--text);padding:6px;border-radius:8px;font-size:11px;width:100%;">
+            <option value="confirmation" selected>🛡️ Confirm (15s Window)</option>
+            <option value="local_alarm">🔊 Local Siren Alarm</option>
+            <option value="auto_sos">🚨 Automatic SOS</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:10.5px;color:var(--muted);display:block;margin-bottom:2px;">Sensitivity</label>
+          <select id="voiceSensSelect" style="background:var(--card2);border:1px solid #33333f;color:var(--text);padding:6px;border-radius:8px;font-size:11px;width:100%;">
+            <option value="low">Low (Shout/Scream)</option>
+            <option value="medium" selected>Medium (Balanced)</option>
+            <option value="high">High (Whisper/Muffled)</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:8px;">
+        <label style="font-size:10.5px;color:var(--muted);display:block;margin-bottom:2px;">Trigger Phrases (comma-separated)</label>
+        <input type="text" id="voicePhrases" value="save me, help me, help, bachao, emergency, sos, madad karo, madad, call police, leave me alone"
+          style="background:var(--card2);border:1px solid #33333f;color:var(--text);padding:8px 10px;border-radius:10px;font-size:11.5px;width:100%;">
+      </div>
+      <div id="voiceLog" style="font-size:10.5px;color:var(--muted);margin-top:6px;max-height:50px;overflow-y:auto;"></div>
+      <div id="voiceEcho" style="font-size:11px;font-weight:600;margin-top:4px;min-height:13px;"></div>
+      <p style="font-size:10.5px;color:var(--muted);margin-top:4px;">Listens for English and Hindi/Hinglish panic phrases. Contextual risk is evaluated before triggering alerts to prevent accidental triggers.</p>
+
+      <div class="row" style="margin:14px 0 8px;">
+        <span style="font-size:12.5px;">📳 Motion sensors (fall detection)</span>
+        <span class="pill" id="motionStatusPill">Off</span>
+      </div>
+      <button class="btn secondary" id="motionToggleBtn">Enable Motion Sensors</button>
+      <p style="font-size:10.5px;color:var(--muted);margin-top:6px;">Starts automatically on load. On a phone it streams real accelerometer + gyroscope data; on devices without a motion sensor it quietly runs a clearly-labelled simulated feed so the visualizer and fall-detection logic still work.</p>
+
+      <div class="row" style="margin:14px 0 8px;">
+        <span style="font-size:12.5px;">📍 Live GPS tracking</span>
+        <span class="pill" id="gpsStatusPill">Off</span>
+      </div>
+      <button class="btn secondary" id="gpsToggleBtn">Enable Real GPS</button>
+      <button class="btn secondary" id="gpsLocateBtn" style="margin-left:8px;">Get my location now</button>
+      <div id="gpsCoordsDisplay" style="font-size:11px;font-weight:600;color:#64b5f6;margin-top:6px;">📍 Location: acquiring fix…</div>
+      <div id="gpsHint" style="font-size:10.5px;color:var(--muted);margin-top:4px;min-height:14px;"></div>
+      <p style="font-size:10.5px;color:var(--muted);margin-top:6px;">GPS starts automatically on load (or on your first tap/click to satisfy the browser's location-permission rule), no button needed. It works with zero internet — the phone's chip computes a fix from satellites alone. If no real fix arrives (no GPS hardware / location off), the dash-first asks the browser for a GPS-grade fix and, if that times out (typical on laptops, which have no GPS chip), retries automatically using the network/Wi-Fi based location instead so your real position shows up. The dot is grey until a genuine fix is confirmed — if it sits greyed-out on the demo city (Pimpri–Chinchwad) with a "Simulated GPS" pill, that is NOT your location; enable browser/OS location (and, on Windows, set location to On in Settings) and the dot turns pink and moves to where you actually are. What needs connectivity is only the step after: sending that fix somewhere (see the network-mode switch above and the offline queue on the Zones/History tabs).</p>
+    </div>
+
+    <div class="card">
+      <h3>How Movement Anomaly Detection Works</h3>
+      <p style="font-size:11.5px;color:var(--muted);margin:0 0 8px;">
+        On a real phone, the accelerometer + gyroscope are sampled ~20–50 times/sec.
+        From that raw stream the app derives four numbers every ~0.5–0.8s, the same
+        ones a trained Isolation Forest model was fit on (see <code>ml/train_model.py</code>):
+      </p>
+      <canvas id="sparkline" class="sparkline"></canvas>
+      <div class="factor"><span>Accel. magnitude |a|</span><b id="fAccel">9.8 m/s²</b></div>
+      <div class="factor"><span>Jerk (Δ|a| per tick)</span><b id="fJerk">0.2</b></div>
+      <div class="factor"><span>Gyro. magnitude |ω|</span><b id="fGyro">0.9 rad/s</b></div>
+      <div class="factor"><span>Stationary time after spike</span><b id="fStill">0s</b></div>
+      <p style="font-size:11px;color:var(--muted);margin-top:6px;">
+        Ordinary walking sits near gravity (~9.8) with low jerk. A fall/impact shows
+        as a sharp spike in |a| and |ω| — that spike, <i>plus</i> little to no
+        movement for several seconds right after it (a body lying still), is what
+        separates a real fall from just dropping the phone or a hard step.
+      </p>
+    </div>
+
+    <div class="card">
+      <h3>Manual Simulation (fallback only)</h3>
+      <p style="font-size:11px;color:var(--muted);margin:0 0 8px;">Use these only if your browser/device doesn't support the sensors above (e.g. testing on a laptop). When a live system is active it drives the numbers instead — these sliders will be ignored.</p>
+      <div class="slabel"><span>Motion anomaly (fall/impact)</span><span id="mVal">0</span></div>
+      <input type="range" min="0" max="100" value="5" id="motionSlider">
+      <div class="slabel" style="margin-top:10px;"><span>Time of day</span><span id="tVal">3 PM</span></div>
+      <input type="range" min="0" max="23" value="15" id="hourSlider">
+      <div class="slabel" style="margin-top:10px;"><span>Stationary duration (sec)</span><span id="sVal">5</span></div>
+      <input type="range" min="0" max="150" value="5" id="stationarySlider">
+      <div class="row" style="margin-top:10px;"><span style="font-size:12.5px;">Currently in a known-risk zone</span>
+        <div class="pill" id="zoneToggle" style="cursor:pointer;">OFF</div></div>
+    </div>
+  </div>
+
+  <!-- JOURNEY -->
+  <div class="screen" id="journey">
+    <div class="card">
+      <h3>Trusted Journey</h3>
+      <div class="map-wrap" id="mapWrap">
+        <button class="map-expand-btn" id="mapExpandBtn">⤢ Expand</button>
+        <div id="map"></div>
+      </div>
+      <div class="map-legend">
+        <span><i class="sw" style="background:#3ecf8e;"></i>Suggested safer route</span>
+        <span><i class="sw" style="background:#ff3d5a;"></i>Direct route (crosses a risk zone)</span>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <span style="font-size:12.5px;">Journey status</span>
+        <b id="journeyStatus" style="color:var(--normal);">Not started</b>
+      </div>
+      <div class="row" style="margin-top:6px;">
+        <span style="font-size:12.5px;">Route deviation</span>
+        <b id="journeyDev">0%</b>
+      </div>
+      <div class="row" style="margin-top:6px;">
+        <span style="font-size:12.5px;">Live coordinates</span>
+        <b id="journeyCoords" style="font-size:11.5px;color:#64b5f6;">Acquiring…</b>
+      </div>
+      <button class="btn" id="startJourneyBtn" style="margin-top:10px;">Start Trusted Journey</button>
+    </div>
+    <div class="card">
+      <p style="font-size:11.5px;color:var(--muted);margin:0;">Starting a journey compares the direct straight-line path to your destination against known risk zones. If it would cut through one, the app draws a safer detour around it and follows <i>that</i> path — the dot below tracks the suggested route, not the straight line. Once moving, if it strays far from the expected path, route-deviation risk rises and feeds straight into the Dashboard's risk score — no button needed.</p>
+    </div>
+  </div>
+
+  <!-- RISK ZONES -->
+  <div class="screen" id="zones">
+    <div class="card">
+      <h3>Community Risk Zones</h3>
+      <div class="map-wrap" id="zoneMapWrap">
+        <button class="map-expand-btn" id="zoneMapExpandBtn">⤢ Expand</button>
+        <div id="zoneMap"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button class="btn secondary" id="addUnsafeHereBtn" style="flex:1;min-width:160px;">+ Mark Unsafe Zone Here</button>
+        <button class="btn secondary" id="centerZoneMapBtn" style="width:auto;padding:8px 12px;">📍 Center on Me</button>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin-top:8px;">Red = higher reported risk. Tap anywhere on the Risk Map above (or click <b>+ Mark Unsafe Zone Here</b>) to place an unsafe zone near your real location. Entering one raises "Location risk" automatically.</p>
+    </div>
+    <div class="card">
+      <h3>Your Learned Frequent Places</h3>
+      <div id="placesList"></div>
+      <p style="font-size:11px;color:var(--muted);margin-top:8px;">Built silently from your ordinary movement — every GPS fix that lands within ~150m of an existing place folds into it (visit count +1, typical-hour range widens); anything else seeds a brand-new candidate place. No setup screen, no training step — it's just an ongoing running tally.</p>
+      <button class="btn secondary" id="simulateBtn" style="margin-top:10px;">▶ Simulate 7 days of your routine</button>
+      <div id="simLog" style="margin-top:8px;font-size:11px;color:var(--muted);max-height:90px;overflow-y:auto;"></div>
+    </div>
+
+    <div class="card">
+      <h3>Familiarity Checker</h3>
+      <p style="font-size:11px;color:var(--muted);margin:0 0 8px;">This is exactly what the risk engine runs on every reading: is this GPS point near a place I know, and is this a normal hour for me to be there?</p>
+      <div class="slabel"><span>Where you are</span></div>
+      <select id="checkPlace" style="background:var(--card2);border:1px solid #33333f;color:var(--text);padding:9px 10px;border-radius:10px;font-size:13px;width:100%;"></select>
+      <div class="slabel" style="margin-top:10px;"><span>Hour</span><span id="checkHourVal">3 PM</span></div>
+      <input type="range" min="0" max="23" value="15" id="checkHourSlider">
+      <button class="btn" style="margin-top:10px;" id="checkFamiliarityBtn">Check against my profile</button>
+      <div id="checkResult" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <!-- RISK TRENDS & CONTEXT-AWARE MONITORING -->
+  <div class="screen" id="trends">
+    <!-- Context-Aware Adaptive Monitoring Card -->
+    <div class="card" style="border:1px solid #2e2e42;">
+      <div class="row" style="margin-bottom:6px;">
+        <h3>Context-Aware Monitoring</h3>
+        <span class="pill" id="monitoringStatePill" style="background:#1e293b;color:#38bdf8;">Idle (Geofenced)</span>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin:0 0 10px;">
+        Automatically adjusts sensor sampling and polling vigilance based on active journey state, route corridors, and night hazards.
+      </p>
+
+      <div class="stat-grid" style="grid-template-columns:1fr 1fr;margin-bottom:10px;">
+        <div class="stat" style="padding:8px 10px;">
+          <div class="v" id="currentIntervalDisplay" style="font-size:18px;color:#38bdf8;">120s</div>
+          <div class="l">Current Cycle Interval</div>
+        </div>
+        <div class="stat" style="padding:8px 10px;">
+          <div class="v" id="sensorDutyDisplay" style="font-size:18px;color:#3ecf8e;">Passive</div>
+          <div class="l">Sensor Duty Tier</div>
+        </div>
+      </div>
+
+      <div class="slabel" style="margin-bottom:6px;"><span>Adaptive Vigilance Profile</span></div>
+      <div class="chip-group" id="profileChipGroup">
+        <div class="chip" data-profile="BATTERY_SAVER">🔋 Battery Saver (300s/45s)</div>
+        <div class="chip active" data-profile="BALANCED">⚖️ Balanced (120s/20s)</div>
+        <div class="chip" data-profile="HIGH_VIGILANCE">⚡ High Vigilance (30s/10s)</div>
+      </div>
+
+      <div id="monitoringContextDetail" style="margin-top:8px;padding:8px 10px;background:var(--card2);border-radius:10px;font-size:10.5px;color:var(--muted);line-height:1.4;">
+        <span>Status: <b id="contextStatusText" style="color:#f1f1f6;">No Active Journey</b></span><br>
+        <span>GPS Mode: <b id="contextGpsText" style="color:#f1f1f6;">Balanced Interval</b> · Audio: <b id="contextAudioText" style="color:#f1f1f6;">Duty-Cycled (10s/min)</b></span>
+      </div>
+      <!-- Offline Sync Queue Status -->
+      <div id="offlineSyncStatus" style="margin-top:8px;display:none;">
+        <div class="row" style="margin-bottom:4px;">
+          <span style="font-size:11px;color:var(--muted);">📦 Offline Queue Status</span>
+          <span class="sync-badge" id="syncQueueBadge">0 pending</span>
+        </div>
+        <div style="font-size:10.5px;color:var(--muted);line-height:1.4;">Events recorded offline will auto-sync the moment any connectivity returns. No data loss — timestamps are preserved server-side.</div>
+      </div>
+    </div>
+
+    <!-- Risk Trend Analysis Card -->
+    <div class="card">
+      <div class="row" style="margin-bottom:8px;">
+        <h3>Risk Trend Analysis</h3>
+        <div class="chip-group" style="margin-bottom:0;" id="trendTimeframeGroup">
+          <div class="chip" data-tf="24h">24h</div>
+          <div class="chip active" data-tf="7d">7d</div>
+          <div class="chip" data-tf="30d">30d</div>
+          <div class="chip" data-tf="all">All</div>
+        </div>
+      </div>
+
+      <!-- Trend Summary Stats -->
+      <div class="stat-grid" style="grid-template-columns:1fr 1fr;margin-bottom:10px;">
+        <div class="stat">
+          <div class="v" id="trendAvgRisk" style="color:var(--normal);">0.18</div>
+          <div class="l">Average Risk Score</div>
+        </div>
+        <div class="stat">
+          <div class="v" id="trendVelocity" style="color:#38bdf8;">→ Stable</div>
+          <div class="l">Risk Velocity / hr</div>
+        </div>
+      </div>
+
+      <div class="row" style="margin-bottom:6px;font-size:11px;color:var(--muted);">
+        <span>Telemetry Points: <b id="trendAssessmentCount" style="color:#fff;">0</b></span>
+        <span>Peak Score: <b id="trendMaxRisk" style="color:#ff8a3d;">0.00</b></span>
+        <span class="badge-confirmed">🚨 <b id="trendConfirmedCount">0</b> Confirmed Incidents</span>
+      </div>
+
+      <!-- Timeline Chart Canvas -->
+      <canvas id="riskTimelineCanvas" class="trend-canvas"></canvas>
+
+      <div class="map-legend" style="margin-top:8px;justify-content:space-between;">
+        <span><i class="legend-dot" style="background:#3ecf8e;"></i>Low (&lt;0.2)</span>
+        <span><i class="legend-dot" style="background:#f0b93d;"></i>Elevated (0.4-0.6)</span>
+        <span><i class="legend-dot" style="background:#ff3d5a;"></i>Critical (&gt;0.6)</span>
+        <span><span style="color:#ff3d5a;font-weight:700;">▲</span> Confirmed SOS</span>
+      </div>
+    </div>
+
+    <!-- Journey Trends Card -->
+    <div class="card">
+      <h3>Journey-Specific Risk History</h3>
+      <div id="journeyTrendsList">
+        <p style="font-size:11.5px;color:var(--muted);margin:0;">No completed journeys in selected window. Start a Trusted Journey to view corridor safety analytics.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- INCIDENTS -->
+  <div class="screen" id="incidents">
+    <div class="card">
+      <div class="row" style="margin-bottom:8px;">
+        <h3>Incident &amp; Risk History</h3>
+        <span class="pill" id="historyCountPill">0 records</span>
+      </div>
+
+      <!-- Classification Filter Chips -->
+      <div class="chip-group" id="historyFilterGroup" style="margin-bottom:10px;">
+        <div class="chip active" data-filter="all">All Events</div>
+        <div class="chip" data-filter="estimates">Continuous Estimates (AI)</div>
+        <div class="chip" data-filter="confirmed">🚨 Confirmed Incidents</div>
+      </div>
+
+      <!-- Historical incident list with clear distinction -->
+      <div id="incidentList"></div>
+
+      <!-- Pagination Controls -->
+      <div class="row" style="margin-top:12px;padding-top:10px;border-top:1px solid #26262f;" id="historyPaginationRow">
+        <button class="page-btn" id="prevPageBtn" disabled>◀ Previous</button>
+        <span style="font-size:11px;color:var(--muted);" id="pageIndicator">Page 1 of 1</span>
+        <button class="page-btn" id="nextPageBtn" disabled>Next ▶</button>
+      </div>
+    </div>
+
+    <!-- Privacy & History Management Card -->
+    <div class="card" style="border:1px solid #332a4a;">
+      <div class="row">
+        <h3>🔒 Personal Privacy Controls</h3>
+        <span class="pill" style="color:#a78bfa;background:#241d3b;">GDPR &amp; Safety Audit</span>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin:4px 0 10px;">
+        Control your historical location and sensor telemetry. Confirmed emergency alerts (SOS) are preserved by default to protect your legal and safety documentation.
+      </p>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button class="btn secondary" id="deleteTelemetryBtn" style="border:1px solid #818cf8;color:#c7d2fe;">
+          🛡️ Delete Routine Risk History (Preserve Confirmed Incidents)
+        </button>
+        <button class="btn secondary" id="purgeAllHistoryBtn" style="border:1px solid #ef4444;color:#fca5a5;">
+          ⚠️ Purge All Personal History (Full Erase)
+        </button>
+      </div>
+
+      <div class="privacy-box">
+        <b>Data Retention Policy:</b> Routine risk telemetry older than 90 days is pruned automatically. Confirmed SOS dispatches remain securely available to you and trusted contacts until explicitly deleted.
+        <div style="margin-top:8px;">
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-bottom:3px;">
+            <span>Storage used: <b id="retentionUsed">0</b> / 500 max estimates</span>
+            <span id="retentionPct" style="color:#f0b93d;">0%</span>
+          </div>
+          <div class="retention-bar-wrap"><div class="retention-bar" id="retentionBar" style="width:0%;"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SAFE OPTIONAL PERSONALIZATION -->
+    <div class="card" style="margin-top:12px;">
+      <div class="h">
+        <h3>🧠 Safe Optional Personalization</h3>
+        <span class="pill" id="personalizationStatusPill" style="color:#94a3b8;background:#1e293b;">DISABLED</span>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin:4px 0 10px;">
+        Learns your personal movement and journey baselines with strict outlier immunity. Unusual routes or nighttime commutes are never assumed to be danger.
+      </p>
+
+      <div style="background:#13131c;border:1px solid #272738;border-radius:8px;padding:10px;margin-bottom:10px;">
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;">
+          <input type="checkbox" id="personalizationConsentCheckbox">
+          <span>I consent to voluntary, privacy-preserving behavioral baseline learning</span>
+        </label>
+        <div style="font-size:10px;color:var(--muted);margin-top:6px;line-height:1.4;">
+          <strong>Data Governance Guarantee:</strong> No raw GPS coordinates or addresses are ever stored. Baselines use robust medians and IQRs. Confirmed emergencies never poison your baseline.
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <span style="font-size:11.5px;color:var(--text);">Baseline Confidence:</span>
+        <span id="personalizationConfidenceVal" style="font-weight:600;font-size:12px;color:#38bdf8;">0.00 (Collecting 0/30)</span>
+      </div>
+
+      <div style="display:flex;gap:8px;">
+        <button class="btn secondary" id="resetPersonalizationBtn" style="border:1px solid #f43f5e;color:#fda4af;flex:1;">
+          🗑️ Reset Stored Baseline (Forget Profile)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMIN -->
+  <div class="screen" id="admin">
+    <div class="card">
+      <h3>Anonymized System Overview</h3>
+      <div class="stat-grid">
+        <div class="stat"><div class="v" id="statUsers">1</div><div class="l">Active Users</div></div>
+        <div class="stat"><div class="v" id="statIncidents">0</div><div class="l">Total Incidents</div></div>
+        <div class="stat"><div class="v" id="statSos">0</div><div class="l">Confirmed SOS</div></div>
+        <div class="stat"><div class="v" id="statZones">2</div><div class="l">Risk Zones</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Incidents by Risk Level</h3>
+      <div id="levelBars"></div>
+    </div>
+  </div>
+
+  <!-- CONTACTS -->
+  <div class="screen" id="contacts">
+    <div class="card">
+      <h3>Emergency Contacts</h3>
+      <div id="contactList"></div>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <input type="text" id="newName" placeholder="Name">
+        <input type="text" id="newNum" placeholder="Phone">
+      </div>
+      <button class="btn" style="margin-top:8px;" id="addContactBtn">+ Add Contact</button>
+    </div>
+    <small class="disclaimer">Offline interactive prototype for demonstration only. No real SMS, calls, or location data are sent anywhere outside this page.</small>
+  </div>
+
+  <footer>
+    <button class="navbtn active" data-tab="dash"><span>🏠</span>Dash</button>
+    <button class="navbtn" data-tab="trends"><span>📈</span>Trends</button>
+    <button class="navbtn" data-tab="journey"><span>🗺️</span>Journey</button>
+    <button class="navbtn" data-tab="zones"><span>📍</span>Zones</button>
+    <button class="navbtn" data-tab="incidents"><span>📜</span>History</button>
+    <button class="navbtn" data-tab="admin"><span>📊</span>Admin</button>
+    <button class="navbtn" data-tab="contacts"><span>👥</span>Contacts</button>
+  </footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ============================================================
+// STATE
+// ============================================================
+let contacts = [
+  {name:'Mom', num:'+91 98xxxxxx01'},
+  {name:'Roommate - Riya', num:'+91 98xxxxxx02'},
+  {name:'Local Police (auto)', num:'100'}
+];
+let incidents = [];
+let stats = {users:1, incidents:0, sos:0, zones:2, byLevel:{NORMAL:0,SLIGHTLY_UNUSUAL:0,ELEVATED_RISK:0,HIGH_RISK:0,CRITICAL:0}};
+let offlineQueue = { locations: [], sos: [] };
+let networkMode = 'online'; // online | sms | offline
+let inKnownZone = false;
+let liveGpsActive = false;          // true once the real Geolocation watch has returned a fix
+let gpsWatchId = null;              // current Geolocation watch id (null = not watching)
+let gpsBlocked = false;            // permission denied — retry on next user gesture
+let gpsFatalError = false;         // permanent failure (e.g. device GPS disabled in settings)
+let gpsSimFallback = false;         // real fix never came → run the demo/simulated track instead
+let gpsHighAccuracy = true;         // GPS-grade first; degrade to network/WiFi location on laptops w/o a GPS chip
+let gpsErrorCount = 0;              // consecutive transient geolocation errors
+let gpsSimNoticeShown = false;      // one-time "not your real location" notice when entering simulated mode
+let gpsAcquireTimer = null;         // watchdog: switch to simulated GPS if no fix arrives in time
+let gpsNetFix = false;              // city-level network/IP fix taken as a stand-in (real, coarse)
+let gpsNetTriedAt = 0;              // last time we asked for a network/city fix (retry throttle)
+let gpsTryDeadline = 0;            // wall clock by which the city fix must have run
+let gpsWatchdogIv = null;          // 1s interval driving Acquiring… → city fix → simulated
+let netProviderName = '';           // which free IP-location service supplied the last network fix
+let netLocationsQueued = false;     // guard: don't queue the same city fix to offlineQueue twice
+let motionActive = false;           // real DeviceMotion listener attached
+let motionNoData = false;           // watchdog: listener attached but no event arrived → simulate readout
+let motionSensorTimer = null;       // watchdog timer that flips to simulated mode
+let zoneUserMarker = null;          // live-position dot drawn on the Risk Map tab
+let journeyOrigin = null;           // lat/lng recorded when a Trusted Journey starts
+let journeyActive = false;          // Trusted-Journey monitor state (declared early — load-time callbacks use it)
+let destLat = 18.645, destLng = 73.79;
+let simTripProgress = 0;            // 0..1 travel progress along the route (simulated mode)
+const ASSESS_LOG_COOLDOWN_MS = 15000; // don't flood History with duplicate automatic assessments
+let lastAssessmentLogAt = 0;
+let places = [{lat:18.6298,lng:73.8073,label:'Home',visits:34,hourStart:7,hourEnd:23}];
+
+const LEVEL_COLOR = {NORMAL:'var(--normal)',SLIGHTLY_UNUSUAL:'var(--slight)',ELEVATED_RISK:'var(--elevated)',HIGH_RISK:'var(--high)',CRITICAL:'var(--critical)'};
+const LEVEL_LABEL = {NORMAL:'NORMAL',SLIGHTLY_UNUSUAL:'SLIGHTLY UNUSUAL',ELEVATED_RISK:'ELEVATED RISK',HIGH_RISK:'HIGH RISK',CRITICAL:'CRITICAL'};
+
+function levelFromScore(s){
+  if(s<0.20) return 'NORMAL';
+  if(s<0.40) return 'SLIGHTLY_UNUSUAL';
+  if(s<0.60) return 'ELEVATED_RISK';
+  if(s<0.80) return 'HIGH_RISK';
+  return 'CRITICAL';
+}
+
+// ============================================================
+// TABS
+// ============================================================
+document.querySelectorAll('.tab, .navbtn').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    const tab = t.dataset.tab;
+    document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active', x.dataset.tab===tab));
+    document.querySelectorAll('.navbtn').forEach(x=>x.classList.toggle('active', x.dataset.tab===tab));
+    document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active', s.id===tab));
+    // Leaflet can't measure a container's size while it's display:none, so
+    // any map living inside a hidden tab renders broken/grey until told to
+    // re-measure right after its tab becomes visible.
+    requestAnimationFrame(()=>{
+      if(tab==='journey' && typeof map !== 'undefined') map.invalidateSize();
+      if(tab==='zones' && typeof zoneMap !== 'undefined') zoneMap.invalidateSize();
+      if(tab==='trends') renderTrendsTab();
+      if(tab==='incidents') renderIncidents();
+    });
+  });
+});
+
+let toastTimer;
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.remove('show'), 2400);
+}
+
+// ============================================================
+// NETWORK MODE
+// ============================================================
+document.querySelectorAll('.netbtn').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.querySelectorAll('.netbtn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    networkMode = b.dataset.net;
+    const pill = document.getElementById('modePill');
+    if(networkMode==='online'){ pill.textContent='🟢 Auto-monitoring'; flushOfflineQueue(); }
+    else if(networkMode==='sms'){ pill.textContent='📱 SMS fallback mode'; }
+    else { pill.textContent='🚫 Offline — logging locally'; }
+    toast('Network mode: ' + b.textContent.trim());
+  });
+});
+
+function flushOfflineQueue(){
+  if(offlineQueue.locations.length || offlineQueue.sos.length){
+    toast(`🔄 Back online — syncing ${offlineQueue.locations.length} location(s) & ${offlineQueue.sos.length} queued alert(s)`);
+    offlineQueue.locations = [];
+    offlineQueue.sos = [];
+  }
+}
+
+function deliverAlert(reason, riskScore, factors){
+  stats.sos++;
+  if(networkMode==='online'){
+    addIncident('sos', 'CRITICAL', riskScore, factors, 'Delivered via network to all contacts + local authorities API');
+  } else if(networkMode==='sms'){
+    addIncident('sos', 'CRITICAL', riskScore, factors, 'No data connection — delivered as SMS with maps link over cellular signal');
+  } else {
+    offlineQueue.sos.push({reason, riskScore});
+    addIncident('sos', 'CRITICAL', riskScore, factors, 'No signal at all — queued on-device, will auto-send the instant any connectivity returns');
+  }
+}
+
+// ============================================================
+// CONTACTS
+// ============================================================
+function renderContacts(){
+  document.getElementById('contactList').innerHTML = contacts.map((c,i)=>
+    `<div class="contact"><div><div class="name">${c.name}</div><div class="num">${c.num}</div></div>
+     <button class="btn secondary" style="width:auto;padding:6px 10px;" onclick="removeContact(${i})">Remove</button></div>`).join('');
+}
+function removeContact(i){ contacts.splice(i,1); renderContacts(); }
+document.getElementById('addContactBtn').onclick = ()=>{
+  const n = document.getElementById('newName').value.trim();
+  const p = document.getElementById('newNum').value.trim();
+  if(!n||!p) return toast('Enter a name and number');
+  contacts.push({name:n,num:p});
+  document.getElementById('newName').value=''; document.getElementById('newNum').value='';
+  renderContacts(); toast('Contact added');
+};
+renderContacts();
+
+// ============================================================
+// RISK ENGINE (mirrors backend /risk/assess logic)
+// ============================================================
+let currentCountdown = null;
+let journeyDeviation = 0;
+let liveMotion = null;           // set by real DeviceMotion handler when active, else null (fall back to slider)
+let liveStationarySeconds = null;
+
+function computeRisk(){
+  const motion = liveMotion !== null ? liveMotion : parseInt(document.getElementById('motionSlider').value)/100;
+  const hour = parseInt(document.getElementById('hourSlider').value);
+  const stationary = liveStationarySeconds !== null ? liveStationarySeconds : parseInt(document.getElementById('stationarySlider').value);
+
+  const locationRisk = getCurrentLocationRisk();
+  // dampen if also a known frequent place regardless of the "risk zone" flag
+  const isFamiliarTime = hour >= 7 && hour <= 22;
+  let timeRisk = isFamiliarTime ? 0.15 : 0.55;
+
+  let inactivity = Math.min(1, stationary/120);
+  if(motion > 0.6) inactivity = Math.min(1, inactivity + 0.3);
+
+  const routeDev = journeyDeviation;
+
+  // When real device-motion sensors are live, onDeviceMotion drives the
+  // sparkline with authentic readings; the random visualizer would only corrupt it.
+  // If the sensor is attached but silent (desktop/no hardware), fall back to the
+  // simulated feed so the readout is never frozen.
+  if(!motionActive || motionNoData) updateSensorReadout(motion, stationary);
+
+  const factors = [
+    {name:'Movement anomaly', value: round2(motion)},
+    {name:'Location risk', value: round2(locationRisk)},
+    {name:'Unusual time', value: round2(timeRisk)},
+    {name:'Route deviation', value: round2(routeDev)},
+    {name:'Prolonged inactivity', value: round2(inactivity)},
+  ];
+  const weights = {'Movement anomaly':0.30,'Location risk':0.15,'Unusual time':0.10,'Route deviation':0.15,'Prolonged inactivity':0.30};
+  const total = factors.reduce((s,f)=>s+f.value*weights[f.name],0);
+  const level = levelFromScore(total);
+  factors.forEach(f=>f.level = levelFromScore(f.value));
+
+  renderGauge(total, level);
+  renderFactors(factors, level);
+
+  if(level==='ELEVATED_RISK'||level==='HIGH_RISK'||level==='CRITICAL'){
+    if(!currentCountdown && Date.now() - lastAssessmentLogAt > ASSESS_LOG_COOLDOWN_MS){
+      addIncident('risk_assessment', level, total, factors, 'Risk assessment logged automatically');
+      lastAssessmentLogAt = Date.now();
+    }
+  }
+
+  if((level==='HIGH_RISK'||level==='CRITICAL') && !currentCountdown){
+    armCountdown(total, factors);
+  } else if(level!=='HIGH_RISK' && level!=='CRITICAL' && currentCountdown){
+    // signals calmed down on their own before the countdown finished
+    cancelCountdown(true);
+  }
+}
+function round2(x){ return Math.round(x*100)/100; }
+
+function renderGauge(score, level){
+  document.getElementById('gaugeScore').textContent = score.toFixed(2);
+  document.getElementById('gaugeLvl').textContent = LEVEL_LABEL[level];
+  const g = document.getElementById('gauge');
+  const color = getComputedStyle(document.body).getPropertyValue('--'+({NORMAL:'normal',SLIGHTLY_UNUSUAL:'slight',ELEVATED_RISK:'elevated',HIGH_RISK:'high',CRITICAL:'critical'}[level]));
+  g.style.background = `radial-gradient(circle, ${color}22 60%, ${color}55)`;
+  g.style.border = `4px solid ${color}`;
+  document.getElementById('gaugeLvl').style.color = color;
+}
+// Factor explanations: what each factor measures and why it matters
+const FACTOR_META = {
+  'Movement anomaly':    { icon:'📳', baseline:0.05, desc:'Accelerometer+gyro pattern vs. normal walking baseline. High values indicate sudden impact, fall, or erratic motion suggesting struggle.' },
+  'Location risk':       { icon:'📍', baseline:0.05, desc:'Distance to nearest community-reported hazard zone. Familiar places reduce this — repeated visits teach the app your safe corridors.' },
+  'Unusual time':        { icon:'🕐', baseline:0.15, desc:'Nocturnal travel (22:00–05:00) raises vulnerability. Within a known place at a typical hour, this factor is dampened.' },
+  'Route deviation':     { icon:'🗺️', baseline:0.00, desc:'How far the current GPS position has drifted from the expected journey corridor (> 400 m = full deviation).' },
+  'Prolonged inactivity':{ icon:'⏱️', baseline:0.04, desc:'Seconds without significant motion after a spike. Extended stillness after high impact is a fall signature.' },
+  'Voice distress':      { icon:'🎙️', baseline:0.00, desc:'Acoustic + lexical distress score from voice detection. Only activated when microphone permission and voice monitoring are both enabled.' },
+};
+
+function factorColor(level){
+  return getComputedStyle(document.body).getPropertyValue('--'+({NORMAL:'normal',SLIGHTLY_UNUSUAL:'slight',ELEVATED_RISK:'elevated',HIGH_RISK:'high',CRITICAL:'critical'}[level]));
+}
+
+function renderFactors(factors, level){
+  document.getElementById('factorsList').innerHTML = factors.map(f=>{
+    const meta = FACTOR_META[f.name] || { icon:'🔎', baseline:0, desc:'Contributing signal to overall risk score.' };
+    const c = factorColor(f.level);
+    const pct = Math.round(f.value * 100);
+    const basePct = Math.round(meta.baseline * 100);
+    const delta = f.value - meta.baseline;
+    const deltaStr = delta >= 0.01 ? `+${(delta).toFixed(2)} above baseline` : delta <= -0.01 ? `${(delta).toFixed(2)} below baseline` : 'at baseline';
+    const severityTag = f.value >= 0.6 ? `<span class="fe-tag" style="background:rgba(255,61,90,.2);color:#ff3d5a;">HIGH</span>`
+                      : f.value >= 0.35 ? `<span class="fe-tag" style="background:rgba(240,185,61,.2);color:#f0b93d;">MOD</span>`
+                      : `<span class="fe-tag" style="background:rgba(62,207,142,.15);color:#3ecf8e;">LOW</span>`;
+    return `<div class="factor-explain">
+      <div class="fe-row">
+        <span class="fe-name">${meta.icon} ${f.name} ${severityTag}</span>
+        <b style="color:${c};">${f.value.toFixed(2)}</b>
+      </div>
+      <div style="position:relative;height:5px;background:#2b2b3c;border-radius:4px;margin-top:4px;">
+        <div style="position:absolute;top:0;left:0;height:100%;width:${pct}%;background:${c};border-radius:4px;transition:width .4s;"></div>
+        <div style="position:absolute;top:-2px;left:${basePct}%;width:2px;height:9px;background:#64748b;border-radius:1px;" title="Baseline: ${meta.baseline}"></div>
+      </div>
+      <div class="fe-desc">${meta.desc} <em style="color:#64748b;">(${deltaStr})</em></div>
+    </div>`;
+  }).join('');
+  // Narrative explanation
+  const topDriver = factors.reduce((a,b)=>b.value>a.value?b:a, factors[0]);
+  const riskWord = {NORMAL:'looks normal',SLIGHTLY_UNUSUAL:'is slightly unusual',ELEVATED_RISK:'is elevated',HIGH_RISK:'is high',CRITICAL:'is CRITICAL'}[level];
+  const hasVoice = factors.find(f=>f.name==='Voice distress' && f.value > 0.3);
+  let narrative = `Overall risk ${riskWord}. Primary driver: ${topDriver.name} (${topDriver.value.toFixed(2)}).`;
+  if(hasVoice) narrative += ' ⚠️ Voice distress signal detected.';
+  if(level === 'NORMAL') narrative += ' All signals within expected baselines — no action required.';
+  document.getElementById('explanationText').textContent = narrative;
+}
+
+function requestWebNotifications(){
+  try{
+    if('Notification' in window && Notification.permission === 'default'){
+      Notification.requestPermission().catch(()=>{});
+    }
+  }catch(_){}
+}
+
+function sendBrowserNotification(title, body){
+  try{
+    if('Notification' in window && Notification.permission === 'granted'){
+      new Notification(title, { body, tag: 'safeher-alert-' + Date.now() });
+    }
+  }catch(_){}
+}
+
+function armCountdown(score, factors, sourceLabel){
+  if(currentCountdown){ clearInterval(currentCountdown); currentCountdown = null; }
+  let n = 15;
+  currentCountdown = true;
+  const banner = document.getElementById('countdownBanner');
+  const nEl = document.getElementById('countdownN');
+  const titleEl = document.getElementById('countdownTitle');
+  if(titleEl) titleEl.textContent = sourceLabel ? `⚠️ ${sourceLabel} — auto-alerting contacts in` : '⚠️ CRITICAL RISK DETECTED — auto-alerting contacts in';
+  banner.classList.add('show'); nEl.textContent = n;
+  startSirenAlarm('countdown');
+  sendBrowserNotification('⚠️ SafeHer+ Emergency Countdown', sourceLabel || 'High risk detected — alerting contacts in 15s');
+  const timer = setInterval(()=>{
+    n--; nEl.textContent = n;
+    if(n<=0){
+      clearInterval(timer);
+      banner.classList.remove('show');
+      currentCountdown = null;
+      lastVoiceTriggerAt = 0;
+      lastVoiceUtterance = '';
+      voiceRolling = [];
+      startSirenAlarm('siren', 15000);
+      deliverAlert('auto_critical', score, factors);
+      sendBrowserNotification('🚨 SafeHer+ Emergency Alert Sent', 'SOS dispatched with live location to your emergency contacts.');
+      toast('🚨 Auto-SOS sent — emergency alarm & notification triggered');
+      if(voiceWantActive && !voiceManuallyStopped && !voiceListening) vocalRestart(250);
+    }
+  }, 1000);
+  currentCountdown = timer;
+}
+function cancelCountdown(silent){
+  if(currentCountdown){ clearInterval(currentCountdown); currentCountdown = null; }
+  stopSirenAlarm();
+  voiceRolling = [];
+  lastVoiceTriggerAt = 0;
+  lastVoiceUtterance = '';
+  document.getElementById('countdownBanner').classList.remove('show');
+  if(!silent) toast('Cancelled — voice detection remains active');
+  if(voiceWantActive && !voiceManuallyStopped && !voiceListening) vocalRestart(250);
+}
+document.getElementById('cancelCountdownBtn').onclick = (e)=>{ if(e) e.stopPropagation(); cancelCountdown(false); };
+const silenceCountdownBtn = document.getElementById('silenceCountdownAlarmBtn');
+if(silenceCountdownBtn){
+  silenceCountdownBtn.onclick = (e)=>{ if(e) e.stopPropagation(); stopSirenAlarm(); toast('Alarm silenced'); };
+}
+
+['motionSlider','hourSlider','stationarySlider'].forEach(id=>{
+  document.getElementById(id).addEventListener('input', ()=>{
+    document.getElementById('mVal').textContent = document.getElementById('motionSlider').value;
+    const h = parseInt(document.getElementById('hourSlider').value);
+    document.getElementById('tVal').textContent = (h%12===0?12:h%12) + (h<12?' AM':' PM');
+    document.getElementById('sVal').textContent = document.getElementById('stationarySlider').value;
+    computeRisk();
+  });
+});
+document.getElementById('zoneToggle').onclick = function(){
+  inKnownZone = !inKnownZone;
+  this.textContent = inKnownZone ? 'ON' : 'OFF';
+  this.style.background = inKnownZone ? 'var(--high)' : 'var(--card2)';
+  computeRisk();
+};
+
+// hour slider defaults to the device's real current time — not fake
+(()=>{
+  const realHour = new Date().getHours();
+  const hs = document.getElementById('hourSlider');
+  hs.value = realHour;
+  document.getElementById('tVal').textContent = (realHour%12===0?12:realHour%12) + (realHour<12?' AM':' PM');
+})();
+
+// ============================================================
+// LIVE + AUTOMATIC VOICE TRIGGER (real Web Speech API — "save me", "help", etc.)
+// Listens on its own — no button press needed. The only hard browser rule
+// is that the microphone recognizer may only be started from a real user
+// gesture, so we (1) try right away on load and (2) auto-start on the very
+// first tap/click/keystroke anywhere on the page. After that it runs
+// continuously and silently self-heals (restarts after silence, survives
+// transient network hiccups).
+// ============================================================
+let recognition = null;
+let voiceListening = false;
+let voiceWantActive = true;    // stays true unless user manually clicks Disable
+let voiceManuallyStopped = false;
+let voiceFatalError = false;   // permanent failures (e.g. service disabled)
+let voiceBlocked = false;      // needs a user gesture / mic permission — retry next tap
+let voiceRestartTimer = null;
+let voiceErrorStreak = 0;
+let lastVoiceTriggerAt = 0;
+let lastVoiceUtterance = '';
+let lastVoiceUtteranceAt = 0;
+let lastVoicePhrase = '';            // most recent matched phrase (for per-phrase echo suppression)
+let lastVoicePhraseAt = {};          // phrase -> last fire time, so a *different* phrase can still trigger
+let voiceRolling = [];               // recent FINAL transcripts (the recognizer often splits one sentence)
+
+function setVoiceStatus(state){
+  const pill = document.getElementById('voiceStatusPill');
+  const btn = document.getElementById('voiceToggleBtn');
+  const s = {
+    on:      {t:'🔊 Listening (automatic)', bg:'var(--critical)', fg:'#fff', btn:'Disable Voice Detection'},
+    starting:{t:'⏳ Starting…',             bg:'var(--elevated)', fg:'#0f0f16', btn:'Disable Voice Detection'},
+    off:     {t:'Off',                      bg:'', fg:'', btn:'Enable Voice Detection'},
+    blocked: {t:'🚫 Allow mic — tap button to listen', bg:'var(--high)', fg:'#fff', btn:'Retry Voice Detection'},
+    unsupported:{t:'⚠️ Not supported here', bg:'', fg:'', btn:'Voice not supported'},
+  }[state] || {t:'Off', bg:'', fg:'', btn:'Enable Voice Detection'};
+  pill.textContent = s.t;
+  pill.style.background = s.bg;
+  pill.style.color = s.fg;
+  btn.textContent = s.btn;
+  btn.disabled = state === 'unsupported';
+}
+
+function createRecognition(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR) return null;
+  const r = new SR();
+  r.continuous = true;
+  r.interimResults = true;
+  r.lang = (navigator.language && navigator.language.startsWith('hi')) ? 'hi-IN' : 'en-IN'; // Hinglish-friendly
+  r.onstart = ()=>{
+    voiceListening = true;
+    voiceBlocked = false;
+    voiceErrorStreak = 0;
+    setVoiceStatus('on');
+  };
+  r.onresult = (event)=>{
+    voiceErrorStreak = 0;
+    for(let i = event.resultIndex; i < event.results.length; i++){
+      const res = event.results[i];
+      if(!res || !res[0] || !res[0].transcript) continue;
+      const transcript = res[0].transcript.toLowerCase().trim();
+      if(!transcript) continue;
+      const now = Date.now();
+      if(res.isFinal){
+        lastVoiceUtterance = transcript;
+        lastVoiceUtteranceAt = now;
+        logVoice(`Heard: "${transcript}"`);
+        voiceRolling.push({ at: now, text: transcript });
+        pruneVoiceRolling();
+        checkVoiceTriggers(transcript);
+      } else {
+        // interim/echoing result — check immediately so the alert fires the
+        // moment the speaker is mid-phrase, not just at the full stop
+        checkVoiceTriggers(transcript);
+      }
+      checkRollingVoiceMatch();
+    }
+  };
+  r.onerror = (e)=>{
+    if(e.error === 'not-allowed'){
+      voiceListening = false;
+      voiceBlocked = true;
+      setVoiceStatus('blocked');
+      return;
+    }
+    if(e.error === 'service-not-allowed'){
+      voiceListening = false;
+      voiceFatalError = true;
+      setVoiceStatus('blocked');
+      return;
+    }
+    if(e.error === 'language-not-supported'){
+      try{ if(recognition) recognition.lang = 'en-US'; }catch(err){}
+      vocalRestart(250);
+      return;
+    }
+    // Transient errors ('no-speech', 'aborted', 'audio-capture', 'network'):
+    // recreate recognition cleanly and keep listening while toggle is ON
+    voiceErrorStreak++;
+    vocalRestart(e.error === 'aborted' ? 350 : 250);
+  };
+  r.onend = ()=>{
+    voiceListening = false;
+    if(voiceWantActive && !voiceManuallyStopped && !voiceFatalError && !voiceBlocked){
+      // Chrome stops SpeechRecognition automatically after speech/silence — recreate & restart
+      vocalRestart(250);
+    } else if(!voiceBlocked){
+      setVoiceStatus('off');
+    }
+  };
+  return r;
+}
+
+function disposeRecognition(){
+  if(!recognition) return;
+  try{
+    recognition.onstart = null;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    recognition.onend = null;
+    recognition.abort();
+  }catch(_){}
+  recognition = null;
+}
+
+function initVoiceRecognition(){
+  if(!recognition) recognition = createRecognition();
+  return recognition;
+}
+
+function attemptAutoVoiceStart(){
+  if(voiceManuallyStopped || voiceFatalError) return;
+  const r = initVoiceRecognition();
+  if(!r){ setVoiceStatus('unsupported'); return; }
+  if(voiceListening) return;
+  try{
+    r.start();
+    if(!voiceListening) setVoiceStatus('starting'); // don't downgrade the pill if onstart already fired
+  }catch(err){
+    if(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')){
+      voiceBlocked = true;
+      setVoiceStatus('blocked');
+    } else {
+      // InvalidStateError or wedged recognizer — dispose and recreate fresh
+      disposeRecognition();
+      vocalRestart(350);
+    }
+  }
+}
+
+function stopVoice(){
+  voiceWantActive = false;
+  voiceManuallyStopped = true;
+  voiceListening = false;
+  voiceBlocked = false;
+  if(voiceRestartTimer){ clearTimeout(voiceRestartTimer); voiceRestartTimer = null; }
+  disposeRecognition();
+  setVoiceStatus('off');
+}
+
+/** Dispose ended/wedged SpeechRecognition and start a fresh instance cleanly. */
+function vocalRestart(delayMs = 250){
+  if(!voiceWantActive || voiceManuallyStopped || voiceFatalError || voiceBlocked) return;
+  voiceListening = false;
+  if(voiceRestartTimer){ clearTimeout(voiceRestartTimer); voiceRestartTimer = null; }
+  disposeRecognition();
+  voiceRestartTimer = setTimeout(()=>{
+    voiceRestartTimer = null;
+    if(voiceWantActive && !voiceManuallyStopped && !voiceFatalError && !voiceBlocked){
+      attemptAutoVoiceStart();
+    }
+  }, delayMs);
+}
+
+// Keepalive watchdog: guarantees continuous listening never stalls silently while toggle is ON
+setInterval(()=>{
+  if(voiceWantActive && !voiceManuallyStopped && !voiceFatalError && !voiceBlocked && !voiceListening && !voiceRestartTimer){
+    vocalRestart(150);
+  }
+}, 2500);
+
+function getVoicePhrases(){
+  // Safety phrases are always armed, even if the user deletes them from the input box.
+  const builtin = ['save me','help me','sos','help','bachao','madad karo','madad','call police','police bulao','danger','stop him','back off','catch him','chor','mujhe bachao','meri madad','bachao mujhe'];
+  const userPhrases = (document.getElementById('voicePhrases').value || '').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
+  return [...new Set([...builtin, ...userPhrases])];
+}
+
+function findPhraseHit(normalized){
+  return getVoicePhrases().find(p => p && normalized.includes(p)) || null;
+}
+
+function pruneVoiceRolling(){
+  const now = Date.now();
+  while(voiceRolling.length && now - voiceRolling[0].at > 6000) voiceRolling.shift();
+  if(voiceRolling.length > 8) voiceRolling.splice(0, voiceRolling.length - 8);
+}
+
+const VOICE_STOPWORDS = new Set(['the','a','an','and','or','to','of','for','on','at','in','i','you','we','us','me','my','your','mine','please','now','right','just','need','want','yeah','ya','uh','um','like','actually','really','should','would','can','could','will','is','are','was','be','have','has','hmm']);
+
+function stripStopwords(text){
+  return text.split(/\s+/).filter(w => w && !VOICE_STOPWORDS.has(w)).join(' ');
+}
+
+/** Multi-word phrases get matched against the short rolling window of recent
+ *  finals too, so "call me" + "the police" (split by the recognizer) still fires.
+ *  A stopword-stripped copy is also tested, so "call THE police" spans the filler
+ *  word the recognizer often inserts between two finals. */
+function checkRollingVoiceMatch(){
+  if(!voiceRolling.length) return null;
+  pruneVoiceRolling();
+  const raw = voiceRolling.map(b=>b.text).join(' ');
+  const joined = raw + ' ' + stripStopwords(raw);
+  const all = getVoicePhrases();
+  const hit = all.find(p => {
+    if(!p || p.split(' ').length < 2) return false;   // single words live in the direct transcript check
+    if(!joined.includes(p)) return false;
+    const direct = voiceRolling.find(b => b.text.includes(p)); // already handled by per-result check
+    return !direct;
+  });
+  if(hit) handleVoiceTrigger(hit, joined);
+  return hit;
+}
+
+function checkVoiceTriggers(transcript){
+  const hit = findPhraseHit(transcript);
+  if(hit) handleVoiceTrigger(hit, transcript);
+  return hit;
+}
+
+function speakVoiceConfirmation(){
+  try{
+    if(!window.speechSynthesis) return;
+    const msg = new SpeechSynthesisUtterance('Help is on the way. Stay safe.');
+    msg.lang = (navigator.language && navigator.language.startsWith('hi')) ? 'hi-IN' : 'en-IN';
+    msg.volume = 0.9; msg.rate = 1;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(msg);
+  }catch(e){ /* audio blocked/absent */ }
+}
+
+let sharedAudioCtx = null;
+let sirenInterval = null;
+let sirenStopTimeout = null;
+let sirenActive = false;
+
+function ensureAudioCtx(){
+  try{
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if(!Ctor) return null;
+    if(!sharedAudioCtx) sharedAudioCtx = new Ctor();
+    if(sharedAudioCtx.state === 'suspended'){
+      sharedAudioCtx.resume().catch(()=>{});
+    }
+    return sharedAudioCtx;
+  }catch(e){ return null; }
+}
+
+function playAlarmTone(freqA = 920, freqB = 1280, stepMs = 180){
+  const ctx = ensureAudioCtx();
+  if(!ctx) return;
+  try{
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freqA, now);
+    osc.frequency.setValueAtTime(freqB, now + stepMs / 1000);
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.exponentialRampToValueAtTime(0.45, now + 0.03);
+    gain.gain.setValueAtTime(0.45, now + (stepMs * 2) / 1000 - 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + (stepMs * 2) / 1000);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + (stepMs * 2) / 1000 + 0.02);
+  }catch(e){ /* audio device unavailable */ }
+}
+
+function startSirenAlarm(mode = 'siren', autoStopMs = 15000){
+  stopSirenAlarm();
+  ensureAudioCtx();
+  sirenActive = true;
+  const stopBtn = document.getElementById('stopAlarmBtn');
+  if(stopBtn) stopBtn.style.display = 'inline-block';
+
+  if(mode === 'countdown'){
+    // Audible double-beep alert pulse every 2.2s during 15s countdown
+    playAlarmTone(880, 1140, 140);
+    sirenInterval = setInterval(()=>{
+      if(!sirenActive) return;
+      playAlarmTone(880, 1140, 140);
+    }, 2200);
+  } else {
+    // Full high-urgency continuous emergency siren
+    playAlarmTone(880, 1320, 220);
+    sirenInterval = setInterval(()=>{
+      if(!sirenActive) return;
+      playAlarmTone(880, 1320, 220);
+    }, 480);
+  }
+  if(autoStopMs > 0){
+    sirenStopTimeout = setTimeout(()=>stopSirenAlarm(), autoStopMs);
+  }
+}
+
+function stopSirenAlarm(){
+  sirenActive = false;
+  if(sirenInterval){ clearInterval(sirenInterval); sirenInterval = null; }
+  if(sirenStopTimeout){ clearTimeout(sirenStopTimeout); sirenStopTimeout = null; }
+  const stopBtn = document.getElementById('stopAlarmBtn');
+  if(stopBtn) stopBtn.style.display = 'none';
+}
+
+function beepAlert(){
+  ensureAudioCtx();
+  playAlarmTone(920, 1280, 180);
+}
+
+function logVoice(msg){
+  const log = document.getElementById('voiceLog');
+  log.innerHTML = `<div>${msg}</div>` + log.innerHTML;
+  while(log.children.length > 6) log.removeChild(log.lastChild);
+}
+
+function handleVoiceTrigger(phrase, transcript){
+  if(currentCountdown) return; // already escalating, don't double-fire
+  const now = Date.now();
+
+  // 1. Anti-Accidental Collision Filter: reject benign non-emergency dialogue
+  const isBenign = /\bsave\s+(this\s+|the\s+|my\s+)?(money|file|files|battery|water|time|energy|document|change|image|photo)\b/i.test(transcript) ||
+                   /\bhelp\s+(with|me\s+with|you\s+with|him|her|them)\s+(homework|cooking|cleaning|project|code|math|dishes)\b/i.test(transcript) ||
+                   /\bcan\s+you\s+(please\s+)?(help|save)\b/i.test(transcript) ||
+                   /\bthanks\s+for\s+(the\s+)?help\b/i.test(transcript) ||
+                   /\bemergency\s+(fund|room|contact\s+info|meeting)\b/i.test(transcript);
+  if(isBenign){
+    logVoice(`ℹ️ Filtered benign dialogue: "${transcript}"`);
+    return;
+  }
+
+  // 2. Cooldown Safeguard (4s anti-echo debounce so repeated distress calls work cleanly)
+  const cooldownMs = 4000;
+  if((now - lastVoiceTriggerAt) < cooldownMs){
+    const remainSec = Math.ceil((cooldownMs - (now - lastVoiceTriggerAt)) / 1000);
+    const echo = document.getElementById('voiceEcho');
+    if(echo) echo.textContent = `⏳ Debounced (${remainSec}s) — recognized "${phrase}"`;
+    return;
+  }
+  lastVoicePhrase = phrase;
+  lastVoicePhraseAt[phrase] = now;
+  lastVoiceTriggerAt = now;
+  lastVoiceUtterance = '';
+  voiceRolling = []; // clear rolling buffer so old words cannot re-trigger next cycle
+
+  const actionSelect = document.getElementById('voiceActionSelect');
+  const action = actionSelect ? actionSelect.value : 'confirmation';
+  const ambientRisk = (typeof currentScore === 'number') ? currentScore : 0.15;
+
+  logVoice(`🚨 TRIGGER: "${phrase}" (${action.toUpperCase()})`);
+
+  const echo = document.getElementById('voiceEcho');
+  if(echo){
+    echo.textContent = `🚨 Heard: "${transcript}" → ${action === 'local_alarm' ? 'local siren sounding' : 'emergency confirmation active'}`;
+    echo.style.color = 'var(--critical)';
+    setTimeout(()=>{ echo.style.color = ''; }, 5000);
+  }
+
+  // 3. Workflow Routing
+  if(action === 'local_alarm'){
+    // Deterrent local alarm only: sound continuous siren tone + browser notification
+    logVoice(`🔊 Local siren sounding (deterrent mode)`);
+    startSirenAlarm('siren', 12000);
+    sendBrowserNotification('🔊 SafeHer+ Distress Alarm', `Heard "${phrase}" — local emergency siren active`);
+    toast(`🔊 Safe-word "${phrase}" detected — alarm sounding!`);
+    return;
+  }
+
+  // Multimodal Contextual Fusion (Requirement 4)
+  const factors = [{name:'Voice distress', value:1, level:'CRITICAL'}];
+  addIncident('anomaly', 'CRITICAL', 0.95, factors, `Heard trigger phrase "${phrase}" in: "${transcript}"`);
+
+  if(action === 'auto_sos' && ambientRisk >= 0.50){
+    armCountdown(0.95, factors, `High-distress voice trigger "${phrase}" confirmed in high-risk context`);
+  } else {
+    // Confirmation countdown window (gives user time to cancel false alarms)
+    armCountdown(0.85, factors, `Safe-word "${phrase}" detected (15s confirmation window)`);
+  }
+}
+
+// ---- automatic start — no dedicated button press required ----
+let gpsManuallyStopped = false;
+// 1) Try immediately (works once the browser has mic/geolocation/motion permission cached).
+attemptAutoVoiceStart();
+attemptAutoGpsStart();
+attemptAutoMotionStart();
+// 2) The recognizer/geolocation/audio may only start inside a user gesture, so the first
+//    tap/click/keystroke anywhere on the page unlocks AudioContext and flips sensors on.
+function autoStartOnGesture(){
+  ensureAudioCtx();
+  requestWebNotifications();
+  if(voiceWantActive && !voiceManuallyStopped && !voiceListening && !voiceFatalError && !voiceBlocked) attemptAutoVoiceStart();
+  if(!gpsManuallyStopped && !gpsWatchId && !gpsFatalError) attemptAutoGpsStart();
+  if(!motionActive) attemptAutoMotionStart();
+}
+['pointerdown','touchstart','keydown','click'].forEach(ev=>{
+  document.addEventListener(ev, autoStartOnGesture);
+});
+
+document.getElementById('voiceToggleBtn').onclick = (e)=>{
+  if(e) e.stopPropagation();
+  ensureAudioCtx();
+  requestWebNotifications();
+  if((voiceListening || voiceWantActive) && !voiceManuallyStopped && !voiceFatalError && !voiceBlocked){
+    stopVoice();
+  } else {
+    voiceFatalError = false;
+    voiceBlocked = false;
+    voiceManuallyStopped = false;
+    voiceWantActive = true;
+    voiceErrorStreak = 0;
+    disposeRecognition();
+    attemptAutoVoiceStart();
+  }
+};
+
+const testAlarmBtn = document.getElementById('testAlarmBtn');
+if(testAlarmBtn){
+  testAlarmBtn.onclick = (e)=>{
+    if(e) e.stopPropagation();
+    ensureAudioCtx();
+    if(sirenActive){
+      stopSirenAlarm();
+      toast('Alarm stopped');
+    } else {
+      startSirenAlarm('siren', 8000);
+      toast('🔊 Emergency siren alarm active');
+    }
+  };
+}
+const stopAlarmBtn = document.getElementById('stopAlarmBtn');
+if(stopAlarmBtn){
+  stopAlarmBtn.onclick = (e)=>{
+    if(e) e.stopPropagation();
+    stopSirenAlarm();
+    toast('🔇 Alarm silenced');
+  };
+}
+
+// ============================================================
+// LIVE MOTION SENSORS (real DeviceMotion — same 3-phase fall heuristic as SensorMonitorService.kt)
+// ============================================================
+let lastRealAccelMag = 9.8, freeFallStartedAt = null, impactDetectedAt = null, stillSinceMs = Date.now();
+
+function setMotionStatus(state){
+  const pill = document.getElementById('motionStatusPill');
+  const btn  = document.getElementById('motionToggleBtn');
+  const s = {
+    on:      {t:'🟢 Active (device sensor)', bg:'var(--normal)',  fg:'#0f0f16', btn:'Disable Motion Sensors'},
+    sim:     {t:'🟡 Simulated (no device sensor)', bg:'var(--slight)', fg:'#0f0f16', btn:'Disable Motion Sensors'},
+    blocked: {t:'🚫 Motion permission denied', bg:'var(--high)',  fg:'#fff',   btn:'Retry Motion Sensors'},
+    off:     {t:'Off', bg:'', fg:'', btn:'Enable Motion Sensors'},
+  }[state] || {t:'Off', bg:'', fg:'', btn:'Enable Motion Sensors'};
+  pill.textContent = s.t; pill.style.background = s.bg; pill.style.color = s.fg;
+  btn.textContent = s.btn;
+}
+
+function onDeviceMotion(e){
+  // A real event arrived → the device has sensors, cancel the simulated-fallback watchdog.
+  if(motionNoData || motionSensorTimer){
+    motionNoData = false;
+    clearTimeout(motionSensorTimer); motionSensorTimer = null;
+    setMotionStatus('on');
+  }
+  const acc = e.accelerationIncludingGravity || e.acceleration;
+  if(!acc || acc.x===null) return;
+  const mag = Math.sqrt((acc.x||0)**2 + (acc.y||0)**2 + (acc.z||0)**2);
+  const jerk = Math.abs(mag - lastRealAccelMag);
+  lastRealAccelMag = mag;
+  const now = Date.now();
+
+  if(mag > 2.5) stillSinceMs = now;
+  if(mag < 2.0){
+    if(freeFallStartedAt===null) freeFallStartedAt = now;
+  } else {
+    const fellRecently = freeFallStartedAt!==null && (now-freeFallStartedAt) < 1000;
+    if(fellRecently && mag > 20) impactDetectedAt = now;
+    freeFallStartedAt = null;
+  }
+
+  liveStationarySeconds = (now - stillSinceMs)/1000;
+  const recentImpact = impactDetectedAt!==null && (now-impactDetectedAt) < 5000;
+  liveMotion = recentImpact ? 0.9 : Math.min(1, Math.max(0, (mag-9.8)/20));
+
+  sensorHistory.push(mag); if(sensorHistory.length>60) sensorHistory.shift();
+  document.getElementById('fAccel').textContent = mag.toFixed(1)+' m/s²';
+  document.getElementById('fJerk').textContent = jerk.toFixed(1);
+  if(e.rotationRate){
+    const rr = e.rotationRate;
+    const gyroMag = Math.sqrt((rr.alpha||0)**2 + (rr.beta||0)**2 + (rr.gamma||0)**2);
+    document.getElementById('fGyro').textContent = gyroMag.toFixed(1)+' deg/s';
+  }
+  document.getElementById('fStill').textContent = liveStationarySeconds.toFixed(0)+'s';
+  drawSparkline();
+  computeRisk();
+
+  if(recentImpact && liveStationarySeconds > 8 && !currentCountdown){
+    const factors = [{name:'Fall/impact detected', value:0.9, level:'CRITICAL'}];
+    addIncident('anomaly', 'CRITICAL', 0.9, factors, 'Impact spike followed by prolonged stillness — real accelerometer data');
+    armCountdown(0.9, factors, 'Possible fall detected');
+  }
+}
+
+function enableMotionFallback(){
+  if(!motionActive) return;
+  motionNoData = true;
+  setMotionStatus('sim');
+}
+
+function attemptAutoMotionStart(){
+  if(motionActive) return;
+  if(typeof DeviceMotionEvent === 'undefined'){
+    // No sensor API at all → drive the readout from the simulated slider feed.
+    setMotionStatus('sim');
+    return;
+  }
+  const start = ()=>{
+    window.addEventListener('devicemotion', onDeviceMotion);
+    motionActive = true;
+    motionNoData = false;
+    setMotionStatus('on');
+    clearTimeout(motionSensorTimer);
+    motionSensorTimer = setTimeout(enableMotionFallback, 3000); // no event in 3s → simulated mode
+  };
+  if(typeof DeviceMotionEvent.requestPermission === 'function'){ // iOS 13+ needs a gesture + grant
+    DeviceMotionEvent.requestPermission().then(st=>{
+      if(st === 'granted') start(); else setMotionStatus('blocked');
+    }).catch(()=>{
+      // rejected outside a gesture (iOS) — the next tap will retry via autoStartOnGesture
+      setMotionStatus('blocked');
+    });
+    return;
+  }
+  start();
+}
+
+function stopMotion(){
+  window.removeEventListener('devicemotion', onDeviceMotion);
+  motionActive = false; liveMotion = null; liveStationarySeconds = null;
+  motionNoData = false;
+  clearTimeout(motionSensorTimer); motionSensorTimer = null;
+  setMotionStatus('off');
+  computeRisk();
+}
+
+document.getElementById('motionToggleBtn').onclick = ()=>{
+  if(motionActive){ stopMotion(); return; }
+  if(typeof DeviceMotionEvent === 'undefined'){
+    toast('No motion sensor here — running on the simulated feed (see slider)');
+    setMotionStatus('sim');
+    return;
+  }
+  attemptAutoMotionStart();
+};
+
+// ============================================================
+// LIVE GPS (real Geolocation — works with zero internet on real hardware)
+// ============================================================
+function setGpsStatus(state){
+  const pill = document.getElementById('gpsStatusPill');
+  const btn  = document.getElementById('gpsToggleBtn');
+  const s = {
+    live:   {t:'🟢 Live',          bg:'var(--normal)',  fg:'#0f0f16', btn:'Disable Real GPS'},
+    net:    {t:'🟢 Network (city-level)', bg:'var(--normal)', fg:'#0f0f16', btn:'Disable Real GPS'},
+    acquiring:{t:'Acquiring…',     bg:'var(--elevated)',fg:'#0f0f16', btn:'Disable Real GPS'},
+    sim:    {t:'🟡 Simulated GPS (no live fix)', bg:'var(--slight)', fg:'#0f0f16', btn:'Disable Real GPS'},
+    blocked:{t:'🚫 Location blocked — tap page to retry', bg:'var(--high)', fg:'#fff', btn:'Retry GPS'},
+    fatal:  {t:'🚫 GPS unavailable', bg:'', fg:'', btn:'GPS unavailable'},
+    off:    {t:'Off',              bg:'',              fg:'',        btn:'Enable Real GPS'},
+  }[state] || {t:'Off', bg:'', fg:'', btn:'Enable Real GPS'};
+  pill.textContent = s.t; pill.style.background = s.bg; pill.style.color = s.fg;
+  btn.textContent = s.btn;
+}
+
+function enableSimGps(){
+  if(gpsNetFix) return; // the city-level network fix is real — don't replace it with the Pimpri demo track
+  if(liveGpsActive && !gpsSimFallback) return;
+  gpsSimFallback = true;
+  stopGpsWatchdog();
+  console.log('[GPS] engaged simulated track (no real fix available)');
+  if(gpsBlocked){ setGpsStatus('blocked'); } else { setGpsStatus('sim'); }
+  if(!gpsSimNoticeShown){
+    gpsSimNoticeShown = true;
+    const reason = gpsBlocked
+      ? 'Location permission is blocked. Enable it for this site in your browser/OS settings to see your real position.'
+      : 'No real GPS fix yet — nothing moving right now is your actual location. Enable browser/OS location to see where you really are.';
+    toast(reason);
+  }
+}
+
+// --- deterministic fallback chain: Acquiring… → network/city fix → simulated --
+// A single 1s watchdog. It is NEVER cancelled by the geolocation error paths —
+// only a real fix (live / net / sim) or switching GPS off ends it.
+
+function armFallbackChain(){
+  if(!gpsTryDeadline) gpsTryDeadline = Date.now() + 25000;
+  if(gpsWatchdogIv === null){
+    gpsWatchdogIv = setInterval(gpsWatchdogTick, 1000);
+  }
+}
+
+function gpsWatchdogTick(){
+  if(liveGpsActive || gpsSimFallback || gpsNetFix){ stopGpsWatchdog(); return; }
+  const remain = Math.max(0, Math.round((gpsTryDeadline - Date.now()) / 1000));
+  const pill = document.getElementById('gpsStatusPill');
+  if(pill && remain > 0){ pill.textContent = 'Acquiring… (' + remain + 's)'; }
+  if(Date.now() >= gpsTryDeadline + 20000){
+    console.log('[GPS] watchdog: no fix after 45s — switching to simulated track');
+    enableSimGps();
+  } else if(Date.now() >= gpsTryDeadline){
+    console.log('[GPS] watchdog: 25s with no fix — asking IP services for your city');
+    enableNetworkLocation();
+  }
+}
+
+function stopGpsWatchdog(){
+  if(gpsWatchdogIv !== null){ clearInterval(gpsWatchdogIv); gpsWatchdogIv = null; }
+  gpsTryDeadline = 0;
+}
+
+let gpsWatchRetryTimer = null;
+let lastGpsAccuracyM = null;
+let lastGpsSource = 'Acquiring';
+
+function updateGpsCoordsHud(clat, clng, accuracyM = null, sourceLabel = null){
+  if(typeof accuracyM === 'number' && isFinite(accuracyM)) lastGpsAccuracyM = Math.round(accuracyM);
+  if(sourceLabel) lastGpsSource = sourceLabel;
+  const nowStr = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  const accStr = (lastGpsAccuracyM !== null) ? ` (±${lastGpsAccuracyM}m)` : '';
+  const text = `📍 ${clat.toFixed(5)}, ${clng.toFixed(5)}${accStr} · ${lastGpsSource} · ${nowStr}`;
+  const dashEl = document.getElementById('gpsCoordsDisplay');
+  if(dashEl){
+    dashEl.textContent = text;
+    dashEl.style.color = (liveGpsActive || gpsNetFix) && !gpsSimFallback ? '#4ecca3' : '#94a3b8';
+  }
+  const jEl = document.getElementById('journeyCoords');
+  if(jEl){
+    jEl.textContent = `${clat.toFixed(5)}, ${clng.toFixed(5)}${accStr}`;
+    jEl.style.color = (liveGpsActive || gpsNetFix) && !gpsSimFallback ? '#4ecca3' : '#94a3b8';
+  }
+}
+
+function applyLivePositionFix(pos, hintText){
+  const gLat = pos.coords.latitude, gLng = pos.coords.longitude;
+  const acc = pos.coords.accuracy;
+  lat = gLat; lng = gLng;
+  liveGpsActive = true;
+  gpsBlocked = false; gpsSimFallback = false; gpsNetFix = false; gpsErrorCount = 0;
+  clearTimeout(gpsAcquireTimer); gpsAcquireTimer = null;
+  if(gpsWatchRetryTimer){ clearTimeout(gpsWatchRetryTimer); gpsWatchRetryTimer = null; }
+  stopGpsWatchdog();
+  console.log('[GPS] live fix', lat.toFixed(5), lng.toFixed(5), '±' + Math.round(acc || 0) + 'm');
+  if(typeof ensureLocalDemoZones === 'function') ensureLocalDemoZones(lat, lng);
+  updateGpsCoordsHud(lat, lng, acc, 'Live GPS');
+  moveUserDotTo(lat, lng);
+  setGpsStatus('live');
+  renderGpsHint(hintText || 'Live GPS tracking active — coordinates & pink marker update automatically.');
+  autoDetectLocationContext(lat, lng, new Date().getHours());
+  if(journeyActive){
+    journeyDeviation = computeDeviation(lat, lng);
+    document.getElementById('journeyDev').textContent = Math.round(journeyDeviation*100)+'%';
+  }
+  if(networkMode !== 'online') offlineQueue.locations.push({lat,lng,t:Date.now()});
+  computeRisk();
+}
+
+function attemptAutoGpsStart(){
+  if(gpsManuallyStopped || gpsWatchId !== null || gpsFatalError) return;
+  if(!navigator.geolocation){ enableSimGps(); gpsFatalError = true; return; }
+  if(!window.isSecureContext){
+    renderGpsHint('Browser blocked live GPS/Mic on insecure URL — open http://localhost:8000 (not file:// or raw LAN IP); using network/city location.');
+  }
+  console.log('[GPS] watch start (highAccuracy=' + gpsHighAccuracy + ')');
+  armFallbackChain();
+  if(!liveGpsActive && !gpsNetFix) setGpsStatus('acquiring');
+  gpsWatchId = navigator.geolocation.watchPosition(
+    pos => applyLivePositionFix(pos),
+    err=>{
+      if(err.code === 1){ // PERMISSION_DENIED
+        gpsBlocked = true;
+        liveGpsActive = false;
+        navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null;
+        clearTimeout(gpsAcquireTimer); gpsAcquireTimer = null;
+        console.log('[GPS] permission denied', err.message);
+        renderGpsHint('Location permission blocked in browser/Windows. Trying network/city location…');
+        setGpsStatus('blocked');
+        enableNetworkLocation();
+        return;
+      }
+      // POSITION_UNAVAILABLE / TIMEOUT
+      if(liveGpsActive) return; // keep existing live watch if we already had a fix
+      console.log('[GPS] watch error', err.code, err.message);
+      if(gpsHighAccuracy && !gpsSimFallback){
+        gpsHighAccuracy = false;
+        navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null;
+        clearTimeout(gpsAcquireTimer); gpsAcquireTimer = null;
+        attemptAutoGpsStart(); // immediate retry with Wi-Fi / network accuracy (laptops)
+        return;
+      }
+      navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null;
+      gpsErrorCount++;
+      renderGpsHint(err.code === 2
+        ? 'Hardware/OS location unavailable (enable Windows Settings → Privacy → Location). Using network position while retrying…'
+        : 'Waiting for browser location fix — using network position & retrying…');
+      enableNetworkLocation();
+      // Keep retrying real watchPosition every 15s so live tracking resumes as soon as OS location recovers
+      if(!gpsManuallyStopped && !gpsWatchRetryTimer){
+        gpsWatchRetryTimer = setTimeout(()=>{
+          gpsWatchRetryTimer = null;
+          if(!gpsManuallyStopped && !liveGpsActive && gpsWatchId === null) attemptAutoGpsStart();
+        }, 15000);
+      }
+    },
+    {enableHighAccuracy:gpsHighAccuracy, maximumAge:10000, timeout:15000}
+  );
+}
+
+function toggleGps(e){
+  if(e) e.stopPropagation();
+  if(gpsWatchId !== null || liveGpsActive || gpsNetFix || gpsSimFallback){
+    gpsManuallyStopped = true;
+    if(gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+    gpsWatchId = null;
+    liveGpsActive = false;
+    gpsBlocked = false; gpsSimFallback = false; gpsNetFix = false; gpsErrorCount = 0;
+    gpsHighAccuracy = true;
+    clearTimeout(gpsAcquireTimer); gpsAcquireTimer = null;
+    if(gpsWatchRetryTimer){ clearTimeout(gpsWatchRetryTimer); gpsWatchRetryTimer = null; }
+    stopGpsWatchdog();
+    setGpsStatus('off');
+    const dashEl = document.getElementById('gpsCoordsDisplay');
+    if(dashEl) dashEl.textContent = '📍 Location tracking paused';
+    computeRisk();
+    return;
+  }
+  gpsManuallyStopped = false;
+  gpsFatalError = false;
+  gpsBlocked = false;
+  gpsSimFallback = false;
+  gpsNetFix = false;
+  gpsHighAccuracy = true;
+  attemptAutoGpsStart();
+}
+document.getElementById('gpsToggleBtn').onclick = toggleGps;
+
+// --- live per-permission guidance + one-tap location request -----------------
+const gpsLocateBtn = document.getElementById('gpsLocateBtn');
+let gpsPermission = 'unknown'; // 'granted' | 'prompt' | 'denied' | 'unknown'
+
+function renderGpsHint(msg){
+  const hintEl = document.getElementById('gpsHint');
+  if(!hintEl) return; // may be called before the element is wired in — harmless
+  hintEl.textContent = msg || {
+    granted: 'Permission granted — looking for a position fix…',
+    prompt: 'Waiting for permission: press "Get my location now" (or tap/click anywhere) and choose Allow.',
+    denied: 'Location is blocked. Fix: browser site-settings for this page → reset geolocation to "Ask"; on Windows also enable Settings → Privacy → Location.',
+    unknown: 'Press "Get my location now" so the browser can ask for location permission.',
+  }[gpsPermission] || '';
+}
+
+function refreshGpsPermission(){
+  if(!navigator.permissions || !navigator.permissions.query) return;
+  navigator.permissions.query({name:'geolocation'}).then(st=>{
+    gpsPermission = st.state;
+    st.onchange = ()=>{ gpsPermission = st.state; renderGpsHint(); };
+    renderGpsHint();
+  }).catch(()=>{ /* some engines reject location queries */ });
+}
+
+/** One-shot fresh request PLUS restarts continuous live watchPosition. */
+function requestRealLocationOnce(e){
+  if(e) e.stopPropagation();
+  if(!navigator.geolocation){ renderGpsHint('This browser/device has no geolocation capability at all.'); return; }
+  gpsManuallyStopped = false;
+  gpsBlocked = false;
+  gpsSimFallback = false;
+  gpsHighAccuracy = true;
+  armFallbackChain();
+  setGpsStatus('acquiring');
+  // Restart continuous watch so live tracking stays active after one-shot completes
+  if(gpsWatchId !== null){ navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
+  attemptAutoGpsStart();
+  navigator.geolocation.getCurrentPosition(
+    pos => applyLivePositionFix(pos, 'Live GPS tracking active — coordinates & pink marker update automatically.'),
+    err=>{
+      if(err.code === 1){ // PERMISSION_DENIED
+        gpsBlocked = true; liveGpsActive = false;
+        clearTimeout(gpsAcquireTimer); gpsAcquireTimer = null;
+        console.log('[GPS] one-shot permission denied', err.message);
+        renderGpsHint('Blocked by the browser or OS. Enable Windows Settings → Privacy → Location; trying network/city position…');
+        setGpsStatus('blocked');
+        enableNetworkLocation();
+      } else { // POSITION_UNAVAILABLE / TIMEOUT
+        console.log('[GPS] one-shot error', err.code, err.message);
+        renderGpsHint(err.code === 2
+          ? 'Position unavailable — enable Windows Settings → Privacy → Location. Using network position meanwhile…'
+          : 'Timed out waiting for GPS — using network position & watching continuously…');
+        enableNetworkLocation();
+      }
+    },
+    {enableHighAccuracy:false, maximumAge:5000, timeout:10000}
+  );
+}
+gpsLocateBtn.onclick = requestRealLocationOnce;
+refreshGpsPermission();
+
+/** Free, keyless IP-geolocation providers, tried in order. Each returns a
+ *  city-level lat/lng. Failover: if the first service is down/slow/blocked we
+ *  move on, so a real (coarse) position is almost always found even when the
+ *  device has no GPS chip and no Wi-Fi geolocation. A true GPS fix always
+ *  upgrades the result to "Live" later. */
+const NET_IP_PROVIDERS = [
+  { name:'ipapi.co',        url:'https://ipapi.co/json/',
+    parse: d => (d && typeof d.latitude === 'number' && typeof d.longitude === 'number') ? [d.latitude, d.longitude] : null },
+  { name:'ip-api.com',      url:'http://ip-api.com/json/',
+    parse: d => (d && d.status === 'success' && typeof d.lat === 'number' && typeof d.lon === 'number') ? [d.lat, d.lon] : null },
+  { name:'ipwho.is',        url:'https://ipwho.is/',
+    parse: d => (d && typeof d.latitude === 'number' && typeof d.longitude === 'number') ? [d.latitude, d.longitude] : null },
+  { name:'ipinfo.io',       url:'https://ipinfo.io/json',
+    parse: d => (d && typeof d.loc === 'string' && /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(d.loc))
+      ? d.loc.split(',').map(parseFloat) : null },
+  { name:'bigdatacloud',    url:'https://api.bigdatacloud.net/data/client-ip-with-confidence?key=free&bytes=1',
+    parse: d => (d && typeof d.latitude === 'number' && typeof d.longitude === 'number') ? [d.latitude, d.longitude] : null },
+  { name:'ipapi.is',        url:'https://api.ipapi.is/',
+    parse: d => (d && typeof d.lat === 'number' && typeof d.lon === 'number') ? [d.lat, d.lon] : null },
+];
+
+function tryNetProvider(provider){
+  return new Promise(resolve => {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = setTimeout(()=>{ try{ ctrl && ctrl.abort(); }catch(e){} }, 4000);
+    fetch(provider.url, ctrl ? {signal:ctrl.signal} : {})
+      .then(r=>r.json())
+      .then(d=>resolve(provider.parse(d)))
+      .catch(()=>resolve(null))
+      .finally(()=>clearTimeout(timer));
+  });
+}
+
+/** Last-resort real fallback: ask public free IP-geolocation services for the
+ *  user's approximate city-level position. It is a REAL position (their town, not
+ *  the Pimpri demo city) obtained from the network instead of satellites. A later
+ *  true GPS fix always upgrades it to "Live". */
+async function enableNetworkLocation(){
+  if(liveGpsActive || gpsNetFix) return;
+  if(Date.now() - gpsNetTriedAt < 10000) return;      // throttle retries
+  gpsNetTriedAt = Date.now();
+  netLocationsQueued = false;
+  renderGpsHint('Locating your city from the network (approximate)…');
+  // Run every public provider in parallel (4s abort each) — worst case ~5s
+  // instead of ~24s sequential, and the first hit wins.
+  let results = [];
+  const eligibleProviders = NET_IP_PROVIDERS.filter(p => !(window.location.protocol === 'https:' && p.url.startsWith('http://')));
+  try{
+    results = await Promise.all(eligibleProviders.map(async p => {
+      const fix = await tryNetProvider(p);
+      const ok = fix && isFinite(fix[0]) && isFinite(fix[1]);
+      console.log('[GPS] provider', p.name, '→', ok ? 'hit' : 'miss');
+      return ok ? {p, fix} : null;
+    }));
+  }catch(e){ console.log('[GPS] provider fan-out failed', e); }
+  const hit = results.find(r => r && r.fix);
+  if(hit){ applyNetFix(hit.fix[0], hit.fix[1], hit.p.name); return; }
+  // Belt-and-braces: our own backend can resolve the city server-side with no
+  // CORS dependency.
+  const own = await tryOwnBackendIplocate();
+  if(own){ applyNetFix(own[0], own[1], 'backend /api/iplocate'); return; }
+  renderGpsHint('None of the IP-location services responded — switching to the simulated demo track.');
+  enableSimGps();
+}
+
+/** Same-origin or :8000 fallback via the FastAPI backend. */
+async function tryOwnBackendIplocate(){
+  const urls = [];
+  if(window.location.protocol === 'http:' || window.location.protocol === 'https:'){
+    urls.push(window.location.origin + '/api/iplocate');
+  }
+  const scheme = (window.location.protocol === 'https:') ? 'https:' : 'http:';
+  const host = window.location.hostname || 'localhost';
+  urls.push(scheme + '//' + host + ':8000/api/iplocate');
+  for(const url of [...new Set(urls)]){
+    try{
+      const ctrl = new AbortController();
+      const timer = setTimeout(()=>ctrl.abort(), 5000);
+      const r = await fetch(url, {signal: ctrl.signal});
+      clearTimeout(timer);
+      if(!r.ok) continue;
+      const d = await r.json();
+      console.log('[GPS] backend /api/iplocate →', d.status, d.city || '');
+      if(d && d.status === 'ok' && isFinite(d.lat) && isFinite(d.lng)) return [d.lat, d.lng];
+    }catch(e){ /* try next candidate */ }
+  }
+  return null;
+}
+
+function applyNetFix(gLat, gLng, providerName){
+  lat = gLat; lng = gLng;
+  gpsNetFix = true; gpsSimFallback = false;
+  netProviderName = providerName;
+  stopGpsWatchdog();
+  console.log('[GPS] city fix from', providerName, lat.toFixed(4), lng.toFixed(4));
+  if(typeof ensureLocalDemoZones === 'function') ensureLocalDemoZones(lat, lng);
+  setGpsStatus('net');
+  updateGpsCoordsHud(lat, lng, 3000, 'Network (' + providerName + ')');
+  moveUserDotTo(lat, lng);
+  renderGpsHint(`City-level fix from ${providerName} (this is your real area). Move outdoors or enable high accuracy to reach "Live" precision.`);
+  autoDetectLocationContext(lat, lng, new Date().getHours());
+  if(journeyActive){
+    journeyDeviation = computeDeviation(lat, lng);
+    document.getElementById('journeyDev').textContent = Math.round(journeyDeviation*100)+'%';
+  }
+  if(networkMode !== 'online' && !netLocationsQueued){
+    netLocationsQueued = true;
+    offlineQueue.locations.push({lat, lng, t:Date.now()});
+  }
+  computeRisk();
+}
+
+// auto-detect real connectivity changes in addition to the manual network-mode buttons above
+window.addEventListener('offline', ()=>{
+  document.querySelector('.netbtn[data-net="offline"]').click();
+});
+window.addEventListener('online', ()=>{
+  document.querySelector('.netbtn[data-net="online"]').click();
+});
+
+// ============================================================
+// INCIDENTS / HISTORY
+// ============================================================
+function addIncident_original(kind, level, score, factors, note, isConfirmed = false){
+  stats.incidents++;
+  stats.byLevel[level] = (stats.byLevel[level]||0)+1;
+  incidents.unshift({
+    kind,
+    level,
+    score: round2(score),
+    factors,
+    note,
+    time: new Date().toLocaleTimeString(),
+    timestamp: new Date().toISOString(),
+    is_confirmed_incident: isConfirmed || kind === 'sos'
+  });
+  incidents = incidents.slice(0, 100);
+  renderIncidents();
+  renderAdmin();
+  if(document.getElementById('trends').classList.contains('active')) renderTrendsTab();
+}
+
+let historyFilter = 'all';
+let historyCurrentPage = 1;
+const HISTORY_PAGE_SIZE = 8;
+
+function renderIncidents(){
+  const el = document.getElementById('incidentList');
+  if(!el) return;
+
+  let filtered = incidents;
+  if(historyFilter === 'estimates'){
+    filtered = incidents.filter(x => !x.is_confirmed_incident);
+  } else if(historyFilter === 'confirmed'){
+    filtered = incidents.filter(x => x.is_confirmed_incident);
+  }
+
+  const countPill = document.getElementById('historyCountPill');
+  if(countPill) countPill.textContent = `${filtered.length} of ${incidents.length} events`;
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / HISTORY_PAGE_SIZE));
+  if(historyCurrentPage > totalPages) historyCurrentPage = totalPages;
+
+  const startIdx = (historyCurrentPage - 1) * HISTORY_PAGE_SIZE;
+  const pageItems = filtered.slice(startIdx, startIdx + HISTORY_PAGE_SIZE);
+
+  const prevBtn = document.getElementById('prevPageBtn');
+  const nextBtn = document.getElementById('nextPageBtn');
+  const pageIndicator = document.getElementById('pageIndicator');
+  if(prevBtn) prevBtn.disabled = (historyCurrentPage <= 1);
+  if(nextBtn) nextBtn.disabled = (historyCurrentPage >= totalPages);
+  if(pageIndicator) pageIndicator.textContent = `Page ${historyCurrentPage} of ${totalPages}`;
+
+  if(!pageItems.length){
+    el.innerHTML = '<p style="font-size:12px;color:var(--muted);padding:10px 0;">No events match the selected filter.</p>';
+    return;
+  }
+
+  el.innerHTML = pageItems.map((inc, idx) => {
+    const c = getComputedStyle(document.body).getPropertyValue('--' + ({NORMAL:'normal',SLIGHTLY_UNUSUAL:'slight',ELEVATED_RISK:'elevated',HIGH_RISK:'high',CRITICAL:'critical'}[inc.level]));
+    const badge = inc.is_confirmed_incident
+      ? '<span class="badge-confirmed">🚨 CONFIRMED EMERGENCY INCIDENT</span>'
+      : '<span class="badge-estimate">🔵 CONTINUOUS RISK ESTIMATE</span>';
+
+    // Factor mini-chips with inline color bars
+    const factorChips = (inc.factors || []).map(f => {
+      const fc = factorColor(f.level || levelFromScore(f.value || 0));
+      const barW = Math.round((f.value || 0) * 40);
+      return `<span class="hist-factor-chip"><span class="hfc-bar" style="width:${barW}px;background:${fc};"></span>${f.name} <b>${typeof f.value==='number'?f.value.toFixed(2):f.value}</b></span>`;
+    }).join('');
+
+    // Explanation text: clear classification distinction
+    const classLabel = inc.is_confirmed_incident
+      ? '✅ This was a <strong>confirmed emergency incident</strong> — an explicit SOS dispatch or user-confirmed alert. It is preserved regardless of routine telemetry deletion.'
+      : '🔵 This is a <strong>continuous estimated risk assessment</strong> — an automated statistical anomaly score. It is <em>not</em> proof of an incident and may be deleted at any time via Privacy Controls.';
+
+    const detailId = `fd-${idx}-${Date.now()}`;
+    const summaryNote = inc.note || `${inc.kind.replace(/_/g,' ')} — risk score ${inc.score}`;
+
+    return `<div class="log-item" style="padding:10px 0;">
+      <div class="h" style="align-items:flex-start;gap:4px;">
+        <div style="flex:1;">
+          ${badge} <span style="color:${c};margin-left:4px;">${LEVEL_LABEL[inc.level]} (${inc.score})</span>
+        </div>
+        <span style="color:var(--muted);font-weight:400;font-size:10.5px;white-space:nowrap;">${inc.time}</span>
+      </div>
+      <div class="factors" style="margin-top:4px;"><b>Kind:</b> ${inc.kind.replace(/_/g,' ')}</div>
+      ${factorChips ? `<div class="hist-factors">${factorChips}</div>` : ''}
+      <span class="factors-toggle" onclick="const d=document.getElementById('${detailId}');d.classList.toggle('open');this.textContent=d.classList.contains('open')?'▲ Hide explanation':'▼ Show explanation & classification'">▼ Show explanation & classification</span>
+      <div class="factors-detail" id="${detailId}">
+        <div style="font-size:10.5px;line-height:1.5;">${classLabel}</div>
+        <div style="font-size:10.5px;color:var(--muted);margin-top:5px;">${summaryNote}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderAdmin(){
+  document.getElementById('statIncidents').textContent = stats.incidents;
+  document.getElementById('statSos').textContent = stats.sos;
+  document.getElementById('levelBars').innerHTML = Object.keys(LEVEL_LABEL).map(lvl=>{
+    const c = getComputedStyle(document.body).getPropertyValue('--'+({NORMAL:'normal',SLIGHTLY_UNUSUAL:'slight',ELEVATED_RISK:'elevated',HIGH_RISK:'high',CRITICAL:'critical'}[lvl]));
+    const count = stats.byLevel[lvl]||0;
+    const pct = stats.incidents ? (count/stats.incidents*100) : 0;
+    return `<div class="factor"><span>${LEVEL_LABEL[lvl]}</span><div class="fbar-wrap" style="width:140px;"><div class="fbar" style="width:${pct}%;background:${c};"></div></div><b>${count}</b></div>`;
+  }).join('');
+}
+
+// ============================================================
+// SENSOR READOUT (visualizes what the ML feature extractor sees)
+// ============================================================
+let sensorHistory = [];
+function updateSensorReadout(motionFrac, stationarySeconds){
+  const noise = (Math.random()-0.5)*0.6;
+  const spike = motionFrac>0.5 ? (Math.random()*30*motionFrac) : Math.random()*motionFrac*4;
+  const accel = 9.8 + noise + spike;
+  const prevAccel = sensorHistory.length ? sensorHistory[sensorHistory.length-1] : 9.8;
+  const jerk = Math.abs(accel-prevAccel);
+  const gyro = 0.8 + motionFrac*7*Math.random();
+  sensorHistory.push(accel);
+  if(sensorHistory.length>60) sensorHistory.shift();
+  const fAccel = document.getElementById('fAccel');
+  if(fAccel){
+    fAccel.textContent = accel.toFixed(1)+' m/s²';
+    document.getElementById('fJerk').textContent = jerk.toFixed(1);
+    document.getElementById('fGyro').textContent = gyro.toFixed(1)+' rad/s';
+    document.getElementById('fStill').textContent = stationarySeconds+'s';
+    drawSparkline();
+  }
+}
+function drawSparkline(){
+  const canvas = document.getElementById('sparkline');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width = canvas.clientWidth;
+  const h = canvas.height = 52;
+  ctx.clearRect(0,0,w,h);
+  if(sensorHistory.length<2) return;
+  const min = Math.min(...sensorHistory,4), max = Math.max(...sensorHistory,20);
+  ctx.beginPath();
+  sensorHistory.forEach((v,i)=>{
+    const x = i/(sensorHistory.length-1)*w;
+    const y = h - ((v-min)/(max-min||1))*h;
+    if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  });
+  ctx.strokeStyle = '#e6265b';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+setInterval(()=>{
+  if(motionActive && !motionNoData) return; // real onDeviceMotion is driving the readout
+  const motion = parseInt(document.getElementById('motionSlider').value)/100;
+  const stationary = parseInt(document.getElementById('stationarySlider').value);
+  updateSensorReadout(motion, stationary);
+}, 350);
+
+// ============================================================
+// FREQUENT PLACES (behavioral profile) — real online clustering,
+// mirrors backend/main.py's _update_behavioral_profile + assess_risk
+// ============================================================
+const M_PER_DEG_LAT_P = 111320;
+const M_PER_DEG_LNG_P = 111320 * Math.cos(18.63 * Math.PI/180);
+function distMeters(aLat,aLng,bLat,bLng){
+  const dx=(bLng-aLng)*M_PER_DEG_LNG_P, dy=(bLat-aLat)*M_PER_DEG_LAT_P;
+  return Math.hypot(dx,dy);
+}
+
+const fmtHour = h => (h%12===0?12:h%12) + (h<12?'am':'pm');
+
+function renderPlaces(){
+  document.getElementById('placesList').innerHTML = places.map(p=>
+    `<div class="contact"><div><div class="name">${p.label}</div><div class="num">${p.visits} visit${p.visits===1?'':'s'} · typical ${fmtHour(p.hourStart)} – ${fmtHour(p.hourEnd)}</div></div></div>`).join('');
+}
+renderPlaces();
+
+/** The actual "learning" step: fold a new GPS+hour reading into whichever
+ *  known place is within 150m, widening its typical-hour window; if
+ *  nothing is close enough, it seeds a brand-new candidate place. This is
+ *  the entire mechanism — there's no separate training phase, it just
+ *  runs on every fix. */
+function foldIntoProfile(lat, lng, hour, label){
+  for(const p of places){
+    if(distMeters(lat,lng,p.lat,p.lng) <= 150){
+      p.visits++;
+      p.hourStart = Math.min(p.hourStart, hour);
+      p.hourEnd = Math.max(p.hourEnd, hour);
+      return p;
+    }
+  }
+  const np = {lat, lng, label: label || `New place near ${lat.toFixed(3)},${lng.toFixed(3)}`, visits:1, hourStart:hour, hourEnd:hour};
+  places.push(np);
+  return np;
+}
+
+/** Nearest learned place + distance (in meters), mirroring the backend's
+ *  familiar-place lookup. Returns {place, dist} or null if nothing learned. */
+function closestPlace(clat, clng){
+  let best = null, bestD = Infinity;
+  places.forEach(p=>{
+    const d = distMeters(clat, clng, p.lat, p.lng);
+    if(d < bestD){ bestD = d; best = {place:p, dist:d}; }
+  });
+  return best;
+}
+
+/** Location-risk factor used by the risk engine. With live GPS it measures
+ *  real distance to each known risk zone (same formula as backend/main.py);
+ *  without GPS it falls back to the manual "risk-zone" toggle. Familiar
+ *  places dampen the score. */
+function getCurrentLocationRisk(){
+  if(!liveGpsActive && !gpsNetFix){
+    return inKnownZone ? 0.65 : 0.05;
+  }
+  let risk = inKnownZone ? 0.65 : 0;
+  RISK_ZONES.forEach(z=>{
+    const d = distMeters(lat, lng, z.lat, z.lng);
+    if(d <= z.radius){
+      risk = Math.max(risk, round2(z.risk * (1 - d/z.radius*0.3)));
+    }
+  });
+  const near = closestPlace(lat, lng);
+  if(near && near.dist <= 150) risk = round2(risk * 0.4);
+  return risk;
+}
+
+/** Called on every live GPS fix: learns the location into the behavioral
+ *  profile and auto-detect whether it sits inside a reported risk zone. */
+function autoDetectLocationContext(clat, clng, hour){
+  const learned = foldIntoProfile(clat, clng, hour);
+  renderPlaces();
+  let inside = false;
+  RISK_ZONES.forEach(z=>{
+    if(distMeters(clat, clng, z.lat, z.lng) <= z.radius) inside = true;
+  });
+  inKnownZone = inside;
+  const zoneToggle = document.getElementById('zoneToggle');
+  zoneToggle.textContent = inside ? 'ON (auto)' : 'OFF (auto)';
+  zoneToggle.style.background = inside ? 'var(--high)' : 'var(--card2)';
+  return learned;
+}
+
+/** Route-deviation 0..1 = how far (in meters) the current position has
+ *  drifted sideways from the ideal direct route line, normalized so 400m
+ *  off the line reads as full deviation. 0 at journey start, unlike the
+ *  old distance-remaining formula which spuriously maxed out. */
+function computeDeviation(clat, clng){
+  if(!journeyActive || !journeyOrigin) return 0;
+  const A = toXY(journeyOrigin), B = toXY({lat:destLat, lng:destLng});
+  const P = toXY({lat:clat, lng:clng});
+  if(Math.hypot(B.x-A.x, B.y-A.y) < 1e-9) return 0;
+  const T = closestPointOnSegment(P, A, B);
+  const offTrackM = Math.hypot(P.x-T.x, P.y-T.y);
+  return round2(Math.min(1, offTrackM / 400));
+}
+
+const ROUTINE_LOCATIONS = {
+  Home:    {lat:18.6298, lng:73.8073},
+  College: {lat:18.6205, lng:73.8195},
+  Gym:     {lat:18.6340, lng:73.8105},
+};
+const ROUTINE_SCHEDULE = [
+  {name:'Home', hour:7}, {name:'College', hour:9},
+  {name:'College', hour:16}, {name:'Home', hour:19},
+];
+
+document.getElementById('simulateBtn').onclick = async ()=>{
+  const btn = document.getElementById('simulateBtn');
+  btn.disabled = true; btn.textContent = 'Simulating…';
+  const log = document.getElementById('simLog');
+  log.innerHTML = '';
+  for(let day=1; day<=7; day++){
+    const schedule = [...ROUTINE_SCHEDULE];
+    if(day % 3 === 0) schedule.push({name:'Gym', hour:18});
+    for(const stop of schedule){
+      const base = ROUTINE_LOCATIONS[stop.name];
+      const jLat = base.lat + (Math.random()-0.5)*0.0006; // GPS noise, still within the 150m radius
+      const jLng = base.lng + (Math.random()-0.5)*0.0006;
+      const place = foldIntoProfile(jLat, jLng, stop.hour, stop.name);
+      renderPlaces();
+      log.innerHTML += `<div>Day ${day}: fix near ${stop.name} at ${stop.hour}:00 → folded into "${place.label}" (now ${place.visits} visits, typical ${fmtHour(place.hourStart)}–${fmtHour(place.hourEnd)})</div>`;
+      log.scrollTop = log.scrollHeight;
+      await new Promise(r=>setTimeout(r, 90));
+    }
+  }
+  btn.disabled = false; btn.textContent = '▶ Simulate 7 days of your routine';
+  toast('Behavioral profile updated from 7 simulated days');
+};
+
+// ---- familiarity checker: the same lookup the risk engine runs on every reading ----
+const CHECK_PRESETS = {...ROUTINE_LOCATIONS, 'Unknown alley (never been)': {lat:18.6600, lng:73.7800}};
+const checkSel = document.getElementById('checkPlace');
+Object.keys(CHECK_PRESETS).forEach(k=>{
+  const opt = document.createElement('option'); opt.value = k; opt.textContent = k;
+  checkSel.appendChild(opt);
+});
+document.getElementById('checkHourSlider').addEventListener('input', ()=>{
+  const h = parseInt(document.getElementById('checkHourSlider').value);
+  document.getElementById('checkHourVal').textContent = (h%12===0?12:h%12) + (h<12?' AM':' PM');
+});
+document.getElementById('checkFamiliarityBtn').onclick = ()=>{
+  const key = checkSel.value;
+  const hour = parseInt(document.getElementById('checkHourSlider').value);
+  const coords = CHECK_PRESETS[key];
+
+  let nearest = null, nearestDist = Infinity;
+  places.forEach(p=>{
+    const d = distMeters(coords.lat, coords.lng, p.lat, p.lng);
+    if(d < nearestDist){ nearestDist = d; nearest = p; }
+  });
+  const inKnownPlace = nearest && nearestDist <= 150;
+
+  let locRisk = 0;
+  RISK_ZONES.forEach(z=>{
+    const d = distMeters(coords.lat, coords.lng, z.lat, z.lng);
+    if(d <= z.radius) locRisk = Math.max(locRisk, z.risk * (1 - d/z.radius*0.3));
+  });
+  if(inKnownPlace) locRisk *= 0.4;
+
+  let timeRisk;
+  if(inKnownPlace){
+    const typical = hour >= nearest.hourStart && hour <= nearest.hourEnd;
+    timeRisk = typical ? 0.15 : ((22<=hour||hour<=5) ? 0.55 : 0.3);
+  } else {
+    timeRisk = (22<=hour||hour<=5) ? 0.5 : 0.15;
+  }
+
+  document.getElementById('checkResult').innerHTML = `
+    <div class="factor"><span>Nearest known place</span><b>${nearest ? nearest.label+' ('+Math.round(nearestDist)+'m away)' : 'None learned yet'}</b></div>
+    <div class="factor"><span>Familiar? (≤150m)</span><b style="color:${inKnownPlace?'var(--normal)':'var(--high)'}">${inKnownPlace ? 'Yes' : 'No'}</b></div>
+    <div class="factor"><span>Location risk</span><b>${round2(locRisk)}</b></div>
+    <div class="factor"><span>Unusual time</span><b>${round2(timeRisk)}</b></div>
+  `;
+};
+
+// ============================================================
+// MAPS
+// ============================================================
+const RISK_ZONES = [
+  {lat:18.6375, lng:73.7990, radius:350, risk:0.65, label:'Poorly lit stretch (reported)'},
+  {lat:18.6500, lng:73.8050, radius:250, risk:0.35, label:'Isolated area after 10pm'}
+];
+
+// planar meters-per-degree approximation, good enough at this scale/latitude
+const M_PER_DEG_LAT = 111320;
+const M_PER_DEG_LNG = 111320 * Math.cos(18.63 * Math.PI/180);
+const toXY = p => ({x: p.lng*M_PER_DEG_LNG, y: p.lat*M_PER_DEG_LAT});
+const fromXY = p => ({lat: p.y/M_PER_DEG_LAT, lng: p.x/M_PER_DEG_LNG});
+
+function closestPointOnSegment(P,A,B){
+  const ABx=B.x-A.x, ABy=B.y-A.y;
+  const len2 = ABx*ABx+ABy*ABy;
+  let t = len2>0 ? ((P.x-A.x)*ABx+(P.y-A.y)*ABy)/len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return {x:A.x+ABx*t, y:A.y+ABy*t};
+}
+
+/** If the direct line to the destination would cut through a reported risk
+ *  zone, returns a detour waypoint that routes just outside it; otherwise
+ *  the "safer route" is the same as the direct one. This is a lightweight
+ *  stand-in for a real routing-engine call (e.g. OSRM/Google Directions
+ *  with the risk zones as avoid-polygons) — same idea, simplified math. */
+function computeSaferRoute(origin, dest){
+  const A = toXY(origin), B = toXY(dest);
+  let waypoint = null, obstruction = null;
+  RISK_ZONES.forEach(z=>{
+    const Z = toXY(z);
+    const T = closestPointOnSegment(Z, A, B);
+    const dist = Math.hypot(T.x-Z.x, T.y-Z.y);
+    if(dist < z.radius + 60){
+      let dx = T.x-Z.x, dy = T.y-Z.y;
+      const n = Math.hypot(dx,dy) || 1;
+      dx/=n; dy/=n;
+      waypoint = fromXY({x: Z.x+dx*(z.radius+90), y: Z.y+dy*(z.radius+90)});
+      obstruction = z;
+    }
+  });
+  return {waypoint, obstruction};
+}
+
+function setupExpandable(wrapId, btnId, mapObj){
+  const wrap = document.getElementById(wrapId), btn = document.getElementById(btnId);
+  btn.addEventListener('click', ()=>{
+    wrap.classList.toggle('fullscreen');
+    btn.textContent = wrap.classList.contains('fullscreen') ? '✕ Close' : '⤢ Expand';
+    requestAnimationFrame(()=>mapObj.invalidateSize());
+  });
+}
+
+let lat=18.6298, lng=73.8073;
+const map = L.map('map',{zoomControl:false,attributionControl:false}).setView([lat,lng],14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+const marker = L.circleMarker([lat,lng],{radius:8,color:'#e6265b',fillColor:'#e6265b',fillOpacity:1}).addTo(map);
+setupExpandable('mapWrap','mapExpandBtn',map);
+
+/** Move the user's live dot on BOTH maps and, during a journey, recenter the
+ *  journey map on it with a minimum zoom so the live position is always in sight.
+ *  invalidateSize() is called because the map starts inside a hidden tab; Leaflet
+ *  renders based on the container size, and a size refresh fixes frozen/grey tiles. */
+function moveUserDotTo(clat, clng){
+  // Muted grey unless a real GPS fix is confirmed, so the dot is never mistaken
+  // for "you" while it is on the simulated/demo track.
+  const realTrack = (liveGpsActive || gpsNetFix) && !gpsSimFallback;
+  const style = realTrack ? {color:'#e6265b', fillColor:'#e6265b'} : {color:'#9aa0b0', fillColor:'#9aa0b0'};
+  if(marker){ marker.setLatLng([clat, clng]); if(marker.setStyle) marker.setStyle(style); }
+  if(zoneUserMarker){ zoneUserMarker.setLatLng([clat, clng]); if(zoneUserMarker.setStyle) zoneUserMarker.setStyle(style); }
+  if(map){
+    if(journeyActive){
+      map.setView([clat, clng], Math.max(map.getZoom() || 14, 14));
+    } else {
+      map.panTo([clat, clng]);
+    }
+    map.invalidateSize();
+  }
+  if(zoneMap) zoneMap.panTo([clat, clng]);
+}
+
+let destMarker=null;
+let directLine=null, saferLine=null, waypointMarker=null;
+
+const journeyBtn = document.getElementById('startJourneyBtn');
+function startJourney(){
+  journeyActive = true;
+  journeyDeviation = 0;
+  journeyOrigin = {lat, lng}; // record where the journey started for deviation math
+  document.getElementById('journeyStatus').textContent='Active — monitoring route';
+  document.getElementById('journeyStatus').style.color='var(--normal)';
+  if(!destMarker) destMarker = L.marker([destLat,destLng]).addTo(map).bindPopup('Destination');
+
+  [directLine, saferLine, waypointMarker].forEach(l=>{ if(l) map.removeLayer(l); });
+  const origin = {lat, lng}, dest = {lat:destLat, lng:destLng};
+  const {waypoint, obstruction} = computeSaferRoute(origin, dest);
+
+  directLine = L.polyline([[origin.lat,origin.lng],[dest.lat,dest.lng]],
+    {color:'#ff3d5a', weight:3, dashArray:'6,8', opacity: waypoint?0.9:0}).addTo(map);
+
+  const saferPoints = waypoint
+    ? [[origin.lat,origin.lng],[waypoint.lat,waypoint.lng],[dest.lat,dest.lng]]
+    : [[origin.lat,origin.lng],[dest.lat,dest.lng]];
+  saferLine = L.polyline(saferPoints, {color:'#3ecf8e', weight:4}).addTo(map);
+
+  if(waypoint){
+    waypointMarker = L.circleMarker([waypoint.lat,waypoint.lng],{radius:5,color:'#3ecf8e',fillColor:'#3ecf8e',fillOpacity:1}).addTo(map);
+    toast(`⚠️ Direct path crosses "${obstruction.label}" — routing around it instead`);
+  } else {
+    toast('Direct path is clear of reported risk zones');
+  }
+  map.fitBounds(saferLine.getBounds().pad(0.3));
+  // Ensure Leaflet measures the container after fitting (the Journey tab is often still hidden when startJourney runs).
+  requestAnimationFrame(()=> map.invalidateSize());
+
+  journeyBtn.textContent = 'End Journey';
+  journeyBtn.onclick = endJourney;
+}
+function endJourney(){
+  journeyActive = false;
+  journeyDeviation = 0;
+  journeyOrigin = null;
+  document.getElementById('journeyStatus').textContent='Not started';
+  document.getElementById('journeyStatus').style.color='var(--normal)';
+  document.getElementById('journeyDev').textContent='0%';
+  journeyBtn.textContent = 'Start Trusted Journey';
+  journeyBtn.onclick = startJourney;
+  [directLine, saferLine, waypointMarker].forEach(l=>{ if(l) map.removeLayer(l); });
+  directLine = saferLine = waypointMarker = null;
+  computeRisk();
+}
+journeyBtn.onclick = startJourney;
+
+function simTick(){
+  // With a real GPS fix live the dot must follow the actual position — never fake-drift over it.
+  // In simulated mode (no live fix), the demo track below keeps the whole dashboard moving.
+  if((liveGpsActive || gpsNetFix) && !gpsSimFallback) return;
+
+  if(journeyActive && gpsSimFallback){
+    // Simulated live trip: advance the dot ALONG the planned safety route toward the
+    // destination (origin -> safer waypoint -> dest) so the Journey map visibly tracks
+    // a trip in progress instead of aimlessly jittering on the start point.
+    const o = journeyOrigin || {lat, lng};
+    const route = computeSaferRoute(o, {lat:destLat, lng:destLng});
+    const pts = [o];
+    if(route.waypoint) pts.push(route.waypoint);
+    pts.push({lat:destLat, lng:destLng});
+    const cum = [0];
+    for(let i=1;i<pts.length;i++){
+      const a = toXY(pts[i-1]), b = toXY(pts[i]);
+      cum.push(cum[i-1] + Math.hypot(b.x-a.x, b.y-a.y));
+    }
+    const total = cum[cum.length-1] || 1;
+    simTripProgress += 30/Math.max(total, 1);          // ~30 m per 3 s tick
+    if(simTripProgress >= 1) simTripProgress = 0;       // trip complete → loop so the demo stays alive
+    const want = simTripProgress*total;
+    let s = 1;
+    while(s < cum.length-1 && want > cum[s]) s++;
+    const along = Math.min(1, Math.max(0, (want-cum[s-1])/((cum[s]-cum[s-1]) || 1)));
+    lat = pts[s-1].lat + (pts[s].lat-pts[s-1].lat)*along + (Math.random()-0.5)*0.0001;
+    lng = pts[s-1].lng + (pts[s].lng-pts[s-1].lng)*along + (Math.random()-0.5)*0.0001;
+  } else {
+    const driftScale = journeyActive ? 0.0009 : 0.0004;
+    lat += (Math.random()-0.5)*driftScale;
+    lng += (Math.random()-0.5)*driftScale;
+  }
+  if(gpsSimFallback){
+    updateGpsCoordsHud(lat, lng, null, 'Simulated');
+  }
+  moveUserDotTo(lat, lng);
+
+  // offline queueing simulation: keep logging locally regardless of network
+  if(networkMode !== 'online'){
+    offlineQueue.locations.push({lat,lng,t:Date.now()});
+  }
+
+  // Only in simulated-GPS mode should the fake track drive the risk engine and
+  // behavioral profile. While a real fix is still being acquired, hands off —
+  // the real fix (when it lands) must own the location.
+  if(gpsSimFallback){
+    autoDetectLocationContext(lat, lng, new Date().getHours());
+    computeRisk();
+  }
+
+  if(journeyActive){
+    journeyDeviation = computeDeviation(lat, lng);
+    document.getElementById('journeyDev').textContent = Math.round(journeyDeviation*100)+'%';
+    if(journeyDeviation > 0.6){
+      document.getElementById('journeyStatus').textContent='Deviation detected';
+      document.getElementById('journeyStatus').style.color='var(--high)';
+    } else {
+      document.getElementById('journeyStatus').textContent='Active — monitoring route';
+      document.getElementById('journeyStatus').style.color='var(--normal)';
+    }
+    if(gpsSimFallback) computeRisk();
+  }
+}
+setInterval(simTick, 3000);
+
+const zoneMap = L.map('zoneMap',{zoomControl:false,attributionControl:false}).setView([18.635,73.80],13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(zoneMap);
+setupExpandable('zoneMapWrap','zoneMapExpandBtn',zoneMap);
+
+const journeyZoneLayerGroup = L.layerGroup().addTo(map);
+const zoneMapZoneLayerGroup = L.layerGroup().addTo(zoneMap);
+let localZonesSeededAt = null;
+
+function renderRiskZonesOnMaps(){
+  if(typeof journeyZoneLayerGroup === 'undefined' || typeof zoneMapZoneLayerGroup === 'undefined') return;
+  journeyZoneLayerGroup.clearLayers();
+  zoneMapZoneLayerGroup.clearLayers();
+  RISK_ZONES.forEach(z=>{
+    const color = z.risk >= 0.5 ? '#ff3d5a' : '#f0b93d';
+    L.circle([z.lat,z.lng],{radius:z.radius,color,fillColor:color,fillOpacity:.18,weight:1})
+      .addTo(journeyZoneLayerGroup).bindPopup(`${z.label} (risk ${z.risk})`);
+    L.circle([z.lat,z.lng],{radius:z.radius,color,fillColor:color,fillOpacity:.24,weight:1.5})
+      .addTo(zoneMapZoneLayerGroup).bindPopup(`${z.label} (risk ${z.risk})`);
+  });
+  stats.zones = RISK_ZONES.length;
+  const zEl = document.getElementById('statZones');
+  if(zEl) zEl.textContent = stats.zones;
+}
+
+function addUnsafeZoneAt(zLat, zLng, label = 'Marked Unsafe Zone', risk = 0.75, radius = 350){
+  RISK_ZONES.push({lat: zLat, lng: zLng, radius, risk, label});
+  renderRiskZonesOnMaps();
+  autoDetectLocationContext(lat, lng, new Date().getHours());
+  computeRisk();
+}
+
+/** When live GPS lands far from the default Pimpri demo area, adapt destination
+ *  and add 2 nearby demo risk zones so maps & route detours work in your real city. */
+function ensureLocalDemoZones(clat, clng){
+  if(localZonesSeededAt && distMeters(clat, clng, localZonesSeededAt.lat, localZonesSeededAt.lng) < 5000){
+    return;
+  }
+  localZonesSeededAt = {lat: clat, lng: clng};
+  if(distMeters(clat, clng, 18.6375, 73.7990) > 20000){
+    if(!journeyActive){
+      destLat = clat + 0.014;
+      destLng = clng + 0.012;
+    }
+    const alreadyNear = RISK_ZONES.some(z => distMeters(clat, clng, z.lat, z.lng) < 5000);
+    if(!alreadyNear){
+      RISK_ZONES.push(
+        {lat: clat + 0.007, lng: clng + 0.006, radius: 350, risk: 0.70, label: 'Nearby poorly lit stretch (demo)'},
+        {lat: clat - 0.004, lng: clng + 0.008, radius: 280, risk: 0.45, label: 'Isolated road after 10pm (demo)'}
+      );
+      renderRiskZonesOnMaps();
+      zoneMap.setView([clat, clng], 14);
+    }
+  }
+}
+
+renderRiskZonesOnMaps();
+L.circleMarker([18.6298,73.8073],{radius:6,color:'#3ecf8e',fillColor:'#3ecf8e',fillOpacity:1}).addTo(zoneMap).bindPopup('Your frequent place (Home)');
+// live-position dot so this map reflects the real current fix too
+zoneUserMarker = L.circleMarker([lat,lng],{radius:6,color:'#e6265b',fillColor:'#e6265b',fillOpacity:1,weight:2}).addTo(zoneMap);
+zoneMap.fitBounds(L.latLngBounds(RISK_ZONES.map(z=>[z.lat,z.lng])).pad(0.4));
+
+zoneMap.on('click', (ev)=>{
+  addUnsafeZoneAt(ev.latlng.lat, ev.latlng.lng, 'Custom Unsafe Zone (tapped)', 0.75, 350);
+  toast(`⚠️ Added unsafe zone at ${ev.latlng.lat.toFixed(4)}, ${ev.latlng.lng.toFixed(4)}`);
+});
+const addUnsafeHereBtn = document.getElementById('addUnsafeHereBtn');
+if(addUnsafeHereBtn){
+  addUnsafeHereBtn.onclick = (e)=>{
+    if(e) e.stopPropagation();
+    addUnsafeZoneAt(lat, lng, 'Unsafe Zone (current location)', 0.75, 350);
+    zoneMap.setView([lat, lng], 15);
+    toast('⚠️ Marked current location as an unsafe zone (350m radius)');
+  };
+}
+const centerZoneMapBtn = document.getElementById('centerZoneMapBtn');
+if(centerZoneMapBtn){
+  centerZoneMapBtn.onclick = (e)=>{
+    if(e) e.stopPropagation();
+    zoneMap.setView([lat, lng], 15);
+    if(map) map.setView([lat, lng], 15);
+    toast('📍 Centered maps on your current coordinates');
+  };
+}
+
+// ============================================================
+// RISK TRENDS & ADAPTIVE MONITORING CONTROLS
+// ============================================================
+let activeTrendTimeframe = '7d';
+let activeMonitoringProfile = 'BALANCED';
+
+function renderTrendsTab(tf = activeTrendTimeframe){
+  activeTrendTimeframe = tf;
+  document.querySelectorAll('#trendTimeframeGroup .chip').forEach(c => {
+    c.classList.toggle('active', c.dataset.tf === tf);
+  });
+
+  const now = Date.now();
+  let msWindow = 7 * 86400 * 1000;
+  if(tf === '24h') msWindow = 24 * 3600 * 1000;
+  else if(tf === '30d') msWindow = 30 * 86400 * 1000;
+  else if(tf === 'all') msWindow = 365 * 86400 * 1000;
+
+  const inWindow = incidents.filter(x => {
+    const ts = x.timestamp ? new Date(x.timestamp).getTime() : now;
+    return (now - ts) <= msWindow;
+  });
+
+  const confirmedCount = inWindow.filter(x => x.is_confirmed_incident).length;
+  const assessmentCount = inWindow.filter(x => !x.is_confirmed_incident).length;
+  const scores = inWindow.map(x => x.score || 0);
+
+  const avgScore = scores.length ? (scores.reduce((a,b)=>a+b,0) / scores.length) : 0.08;
+  const maxScore = scores.length ? Math.max(...scores) : 0.08;
+
+  let velText = '→ Stable';
+  if(scores.length >= 4){
+    const recent = scores.slice(0, Math.ceil(scores.length/2));
+    const older = scores.slice(Math.ceil(scores.length/2));
+    const rAvg = recent.reduce((a,b)=>a+b,0)/recent.length;
+    const oAvg = older.reduce((a,b)=>a+b,0)/older.length;
+    if(rAvg - oAvg > 0.08) velText = '↗ Rising Risk';
+    else if(oAvg - rAvg > 0.08) velText = '↘ Decreasing';
+  }
+
+  const avgEl = document.getElementById('trendAvgRisk');
+  if(avgEl){
+    avgEl.textContent = avgScore.toFixed(2);
+    avgEl.style.color = getComputedStyle(document.body).getPropertyValue('--' + ({NORMAL:'normal',SLIGHTLY_UNUSUAL:'slight',ELEVATED_RISK:'elevated',HIGH_RISK:'high',CRITICAL:'critical'}[levelFromScore(avgScore)]));
+  }
+  const velEl = document.getElementById('trendVelocity');
+  if(velEl) velEl.textContent = velText;
+  const countEl = document.getElementById('trendAssessmentCount');
+  if(countEl) countEl.textContent = assessmentCount;
+  const maxEl = document.getElementById('trendMaxRisk');
+  if(maxEl) maxEl.textContent = maxScore.toFixed(2);
+  const confEl = document.getElementById('trendConfirmedCount');
+  if(confEl) confEl.textContent = confirmedCount;
+
+  drawRiskTimelineCanvas(inWindow);
+  renderJourneyTrends();
+}
+
+function drawRiskTimelineCanvas(items){
+  const canvas = document.getElementById('riskTimelineCanvas');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.width = (canvas.clientWidth || 380) * dpr;
+  const h = canvas.height = 150 * dpr;
+  ctx.scale(dpr, dpr);
+  const width = w / dpr;
+  const height = h / dpr;
+
+  ctx.clearRect(0, 0, width, height);
+
+  const levels = [
+    {val: 0.2, color: 'rgba(62, 207, 142, 0.25)'},
+    {val: 0.6, color: 'rgba(240, 185, 61, 0.25)'},
+    {val: 0.8, color: 'rgba(255, 61, 90, 0.25)'}
+  ];
+
+  levels.forEach(lvl => {
+    const y = height - (lvl.val * (height - 30)) - 15;
+    ctx.beginPath();
+    ctx.strokeStyle = lvl.color;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.moveTo(35, y);
+    ctx.lineTo(width - 15, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#64748b';
+    ctx.font = '9px monospace';
+    ctx.fillText(lvl.val.toFixed(1), 10, y + 3);
+  });
+
+  const pts = [...items].reverse();
+  if(!pts.length){
+    ctx.fillStyle = '#64748b';
+    ctx.font = '11px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('No risk assessment events in this timeframe', width / 2, height / 2);
+    return;
+  }
+
+  const startX = 40;
+  const endX = width - 20;
+  const stepX = pts.length > 1 ? ((endX - startX) / (pts.length - 1)) : 0;
+
+  ctx.beginPath();
+  pts.forEach((p, i) => {
+    const x = pts.length === 1 ? (width / 2) : (startX + (i * stepX));
+    const y = height - (Math.min(1.0, Math.max(0, p.score || 0.1)) * (height - 30)) - 15;
+    if(i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = '#818cf8';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  pts.forEach((p, i) => {
+    const x = pts.length === 1 ? (width / 2) : (startX + (i * stepX));
+    const y = height - (Math.min(1.0, Math.max(0, p.score || 0.1)) * (height - 30)) - 15;
+
+    if(p.is_confirmed_incident){
+      ctx.beginPath();
+      ctx.fillStyle = '#ff3d5a';
+      ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ff3d5a';
+      ctx.font = 'bold 9px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('🚨 SOS', x, y - 9);
+    } else {
+      ctx.beginPath();
+      ctx.fillStyle = '#38bdf8';
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+function renderJourneyTrends(){
+  const container = document.getElementById('journeyTrendsList');
+  if(!container) return;
+  const currentDev = typeof journeyDeviation !== 'undefined' ? Math.round(journeyDeviation * 100) : 0;
+
+  if(!journeyActive){
+    container.innerHTML = `
+      <div style="background:var(--card2);padding:10px 12px;border-radius:12px;margin-bottom:8px;">
+        <div class="row">
+          <b style="font-size:12px;color:#f1f1f6;">Last Completed Corridor: Home ➔ Work</b>
+          <span class="badge-estimate">Completed Safe</span>
+        </div>
+        <div class="row" style="margin-top:6px;font-size:11px;color:var(--muted);">
+          <span>Corridor Risk: <b style="color:var(--normal);">0.14 Low</b></span>
+          <span>Max Deviation: <b>42m</b></span>
+          <span>Incidents: <b style="color:var(--normal);">0</b></span>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = `
+    <div style="background:var(--card2);padding:10px 12px;border-radius:12px;border:1px solid #38bdf8;">
+      <div class="row">
+        <b style="font-size:12px;color:#38bdf8;">Active Trusted Journey in Progress</b>
+        <span class="pill" style="background:#0369a1;color:#fff;">LIVE CORRIDOR</span>
+      </div>
+      <div class="row" style="margin-top:6px;font-size:11px;color:var(--muted);">
+        <span>Corridor Deviation: <b style="color:${currentDev > 20 ? 'var(--critical)' : 'var(--normal)'};">${currentDev}%</b></span>
+        <span>Sampling Vigilance: <b style="color:#38bdf8;">Tightened (20s)</b></span>
+      </div>
+    </div>
+  `;
+}
+
+document.querySelectorAll('#profileChipGroup .chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    document.querySelectorAll('#profileChipGroup .chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    activeMonitoringProfile = chip.dataset.profile;
+    updateAdaptiveMonitoringUI();
+    toast(`Monitoring profile set to: ${chip.textContent.trim()}`);
+  });
+});
+
+function updateAdaptiveMonitoringUI(){
+  const statePill = document.getElementById('monitoringStatePill');
+  const intervalDisplay = document.getElementById('currentIntervalDisplay');
+  const dutyDisplay = document.getElementById('sensorDutyDisplay');
+  const contextStatus = document.getElementById('contextStatusText');
+  const contextGps = document.getElementById('contextGpsText');
+  const contextAudio = document.getElementById('contextAudioText');
+
+  let interval = 120;
+  let state = journeyActive ? 'Active on Route' : 'Idle (Geofenced)';
+  let duty = 'Standard';
+
+  if(activeMonitoringProfile === 'BATTERY_SAVER'){
+    interval = journeyActive ? 45 : 300;
+    duty = 'Aggressive Eco';
+  } else if(activeMonitoringProfile === 'HIGH_VIGILANCE'){
+    interval = journeyActive ? 10 : 30;
+    duty = 'High Vigilance';
+  } else {
+    interval = journeyActive ? 20 : 120;
+    duty = 'Balanced';
+  }
+
+  if(journeyActive && (typeof journeyDeviation !== 'undefined') && journeyDeviation > 0.4){
+    interval = activeMonitoringProfile === 'HIGH_VIGILANCE' ? 3 : 5;
+    state = '⚠️ Off-Route Hazard';
+    duty = 'Continuous (50Hz)';
+  }
+
+  if(statePill){
+    statePill.textContent = state;
+    statePill.style.color = journeyActive ? '#3ecf8e' : '#38bdf8';
+  }
+  if(intervalDisplay) intervalDisplay.textContent = interval + 's';
+  if(dutyDisplay) dutyDisplay.textContent = duty;
+  if(contextStatus) contextStatus.textContent = journeyActive ? 'Active Trusted Journey Corridor' : 'Safe Zone (Idle)';
+  if(contextGps) contextGps.textContent = journeyActive ? 'High Accuracy Continuous' : 'Passive Geofence';
+  if(contextAudio) contextAudio.textContent = (activeMonitoringProfile === 'HIGH_VIGILANCE') ? 'Continuous In-Memory Listening' : 'Duty-Cycled (10s/min)';
+}
+
+document.querySelectorAll('#historyFilterGroup .chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    document.querySelectorAll('#historyFilterGroup .chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    historyFilter = chip.dataset.filter;
+    historyCurrentPage = 1;
+    renderIncidents();
+  });
+});
+
+const prevPageBtn = document.getElementById('prevPageBtn');
+if(prevPageBtn){
+  prevPageBtn.onclick = () => {
+    if(historyCurrentPage > 1){
+      historyCurrentPage--;
+      renderIncidents();
+    }
+  };
+}
+const nextPageBtn = document.getElementById('nextPageBtn');
+if(nextPageBtn){
+  nextPageBtn.onclick = () => {
+    historyCurrentPage++;
+    renderIncidents();
+  };
+}
+
+const deleteTelemBtn = document.getElementById('deleteTelemetryBtn');
+if(deleteTelemBtn){
+  deleteTelemBtn.onclick = () => {
+    if(confirm('Are you sure you want to delete all routine risk telemetry? Confirmed emergency incidents (SOS) will be safely preserved.')){
+      const beforeCount = incidents.length;
+      incidents = incidents.filter(x => x.is_confirmed_incident);
+      stats.incidents = incidents.length;
+      renderIncidents();
+      renderAdmin();
+      renderTrendsTab();
+      toast(`🛡️ Deleted ${beforeCount - incidents.length} telemetry records. Confirmed incidents preserved.`);
+    }
+  };
+}
+
+const purgeAllBtn = document.getElementById('purgeAllHistoryBtn');
+if(purgeAllBtn){
+  purgeAllBtn.onclick = () => {
+    if(confirm('⚠️ WARNING: This will permanently delete ALL personal history including confirmed emergency events. This cannot be undone. Proceed?')){
+      incidents = [];
+      stats.incidents = 0;
+      stats.sos = 0;
+      stats.byLevel = {};
+      renderIncidents();
+      renderAdmin();
+      renderTrendsTab();
+      toast('⚠️ All personal history has been completely purged.');
+    }
+  };
+}
+
+document.querySelectorAll('#trendTimeframeGroup .chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    renderTrendsTab(chip.dataset.tf);
+  });
+});
+
+// initial render
+computeRisk();
+renderIncidents();
+renderAdmin();
+renderTrendsTab();
+updateAdaptiveMonitoringUI();
+
+// ============================================================
+// OFFLINE SYNC QUEUE STATUS & RETENTION DISPLAY
+// ============================================================
+function updateOfflineSyncUI(){
+  const totalQueued = offlineQueue.locations.length + offlineQueue.sos.length;
+  const syncStatus = document.getElementById('offlineSyncStatus');
+  const badge = document.getElementById('syncQueueBadge');
+  if(syncStatus && badge){
+    if(networkMode !== 'online' && totalQueued > 0){
+      syncStatus.style.display = 'block';
+      badge.textContent = totalQueued + ' pending (will auto-sync)';
+    } else {
+      syncStatus.style.display = 'none';
+    }
+  }
+  // Retention bar
+  const estimates = incidents.filter(x => !x.is_confirmed_incident).length;
+  const pct = Math.min(100, Math.round(estimates / 5));  // out of 500 max (display out of 500)
+  const usedEl = document.getElementById('retentionUsed');
+  const pctEl = document.getElementById('retentionPct');
+  const barEl = document.getElementById('retentionBar');
+  if(usedEl) usedEl.textContent = estimates;
+  if(pctEl){
+    pctEl.textContent = pct + '%';
+    pctEl.style.color = pct > 80 ? '#ff3d5a' : pct > 50 ? '#f0b93d' : '#3ecf8e';
+  }
+  if(barEl) barEl.style.width = pct + '%';
+}
+
+// Update sync UI whenever network mode changes or incidents change
+const _origAddIncident = addIncident;
+// Patch addIncident to refresh sync UI
+function addIncident(kind, level, score, factors, note, isConfirmed = false){
+  stats.incidents++;
+  stats.byLevel[level] = (stats.byLevel[level]||0)+1;
+  incidents.unshift({
+    kind,
+    level,
+    score: round2(score),
+    factors,
+    note,
+    time: new Date().toLocaleTimeString(),
+    timestamp: new Date().toISOString(),
+    is_confirmed_incident: isConfirmed || kind === 'sos'
+  });
+  incidents = incidents.slice(0, 100);
+  renderIncidents();
+  renderAdmin();
+  if(document.getElementById('trends').classList.contains('active')) renderTrendsTab();
+  updateOfflineSyncUI();
+}
+
+// ============================================================
+// SAFE OPTIONAL PERSONALIZATION CONTROLS
+// ============================================================
+let personalizationState = {
+  enabled: false,
+  consent_given: false,
+  status: 'DISABLED',
+  confidence: 0.0,
+  obs_count: 0
+};
+
+function updatePersonalizationUI(){
+  const pill = document.getElementById('personalizationStatusPill');
+  const confVal = document.getElementById('personalizationConfidenceVal');
+  const chk = document.getElementById('personalizationConsentCheckbox');
+
+  if(chk) chk.checked = personalizationState.consent_given;
+  if(pill){
+    pill.textContent = personalizationState.status;
+    if(personalizationState.status === 'ACTIVE'){
+      pill.style.color = '#3ecf8e'; pill.style.background = '#143324';
+    } else if(personalizationState.status === 'COLLECTING_BASELINE'){
+      pill.style.color = '#f0b93d'; pill.style.background = '#332914';
+    } else {
+      pill.style.color = '#94a3b8'; pill.style.background = '#1e293b';
+    }
+  }
+  if(confVal){
+    if(personalizationState.status === 'ACTIVE'){
+      confVal.textContent = personalizationState.confidence.toFixed(2) + ' (Active Baseline)';
+      confVal.style.color = '#3ecf8e';
+    } else if(personalizationState.status === 'COLLECTING_BASELINE'){
+      confVal.textContent = `${personalizationState.confidence.toFixed(2)} (Learning ${personalizationState.obs_count}/30)`;
+      confVal.style.color = '#f0b93d';
+    } else {
+      confVal.textContent = '0.00 (Disabled / General Model)';
+      confVal.style.color = '#94a3b8';
+    }
+  }
+}
+
+const consentChk = document.getElementById('personalizationConsentCheckbox');
+if(consentChk){
+  consentChk.onchange = (e) => {
+    personalizationState.consent_given = e.target.checked;
+    personalizationState.enabled = e.target.checked;
+    if(e.target.checked){
+      personalizationState.status = 'COLLECTING_BASELINE';
+      personalizationState.obs_count = incidents.filter(x => !x.is_confirmed_incident).length;
+      personalizationState.confidence = Math.min(0.55, personalizationState.obs_count / 30);
+      toast('🧠 Personalization enabled. Learning normal routine with outlier immunity.');
+    } else {
+      personalizationState.status = 'DISABLED';
+      personalizationState.confidence = 0.0;
+      toast('🔒 Personalization disabled. Reverted to standard general model.');
+    }
+    updatePersonalizationUI();
+  };
+}
+
+const resetPersBtn = document.getElementById('resetPersonalizationBtn');
+if(resetPersBtn){
+  resetPersBtn.onclick = () => {
+    if(confirm('Reset and delete your stored behavioral baseline? This will clear all learned movement and route patterns.')){
+      personalizationState.status = 'DISABLED';
+      personalizationState.confidence = 0.0;
+      personalizationState.obs_count = 0;
+      personalizationState.enabled = false;
+      personalizationState.consent_given = false;
+      updatePersonalizationUI();
+      toast('🗑️ Stored personal baseline has been permanently deleted.');
+    }
+  };
+}
+updatePersonalizationUI();
+
+setInterval(updateOfflineSyncUI, 5000);
+updateOfflineSyncUI();
+</script>
+</body>
+</html>
