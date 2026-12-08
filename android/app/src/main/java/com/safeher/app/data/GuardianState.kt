@@ -74,7 +74,7 @@ object GuardianState {
     )
     val voiceKeywords: StateFlow<List<String>> = _voiceKeywords
 
-    private val _voiceCooldownSeconds = MutableStateFlow(12)
+    private val _voiceCooldownSeconds = MutableStateFlow(2)
     val voiceCooldownSeconds: StateFlow<Int> = _voiceCooldownSeconds
 
     private val _voiceMicStatus = MutableStateFlow("OFF") // "OFF", "LISTENING", "PROCESSING", "COOLDOWN", "ERROR_PERMISSION"

@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 object PendingAlertSignal {
     val cancelRequested = MutableStateFlow(false)
@@ -39,11 +40,14 @@ object PendingAlertSignal {
 object EscalationManager {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val nextNotificationId = AtomicInteger(2005)
     @Volatile private var alertInProgress = false
+    @Volatile private var interruptedForImmediate = false
 
     fun isAlertInProgress() = alertInProgress
 
     fun cancelCountdown(context: Context) {
+        interruptedForImmediate = false
         PendingAlertSignal.cancelRequested.value = true
         AlarmSirenPlayer.stop()
         GuardianState.setAlerting(false)
@@ -55,8 +59,31 @@ object EscalationManager {
         }
     }
 
-    fun raiseImmediate(context: Context, riskScore: Double, reason: String, lat: Double?, lng: Double?) {
+    /** Stops an active countdown without silencing a newly escalating immediate SOS. */
+    fun interruptCountdownForImmediateSos(context: Context) {
+        interruptedForImmediate = true
+        PendingAlertSignal.cancelRequested.value = true
+        GuardianState.setCountdownState(0)
+        alertInProgress = false
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(2001)
+        }
+    }
+
+    fun raiseImmediate(context: Context, riskScore: Double, reason: String, lat: Double?, lng: Double?, title: String = "🚨 EMERGENCY AUTO-SOS SENT") {
         AlarmSirenPlayer.startSiren(context.applicationContext, durationMs = 15_000L)
+        GuardianState.setEmergencyNotice("Emergency Alert Dispatched ($reason)")
+        runCatching {
+            val notification = NotificationCompat.Builder(context, SafeHerApp.SOS_CHANNEL_ID)
+                .setContentTitle(title)
+                .setContentText("Triggered ($reason) — alerting contacts with live location")
+                .setSmallIcon(R.drawable.ic_shield)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setAutoCancel(true)
+                .build()
+            context.getSystemService(NotificationManager::class.java)
+                ?.notify(nextNotificationId.getAndIncrement(), notification)
+        }
         scope.launch {
             escalate(context, riskScore, reason, lat, lng)
         }
@@ -66,6 +93,7 @@ object EscalationManager {
     fun raiseCountdown(context: Context, riskScore: Double, reason: String, title: String, lat: Double?, lng: Double?) {
         if (alertInProgress) return
         alertInProgress = true
+        interruptedForImmediate = false
         GuardianState.setAlerting(true)
         GuardianState.setCountdownState(15, title)
         PendingAlertSignal.cancelRequested.value = false
@@ -89,10 +117,12 @@ object EscalationManager {
         scope.launch {
             for (remaining in 15 downTo 1) {
                 if (PendingAlertSignal.cancelRequested.value) {
-                    AlarmSirenPlayer.stop()
-                    GuardianState.setAlerting(false)
+                    if (!interruptedForImmediate) {
+                        AlarmSirenPlayer.stop()
+                        GuardianState.setAlerting(false)
+                        GuardianState.resetVoiceCooldown()
+                    }
                     GuardianState.setCountdownState(0)
-                    GuardianState.resetVoiceCooldown()
                     alertInProgress = false
                     return@launch
                 }

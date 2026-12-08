@@ -7,7 +7,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.RingtoneManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -60,9 +59,23 @@ class VoiceTriggerService : Service() {
     private var recognizerActive = false
     private var lastRmsDb: Float = -40f
     private var consecutiveErrors = 0
+    private var lastSessionActivityMs = 0L
+    private var voiceTriggerSeq = 0
 
     // Delayed recreation pattern to prevent busy-looping while releasing audio sessions
     private val restartHandler = Handler(Looper.getMainLooper())
+    private val watchdogHandler = Handler(Looper.getMainLooper())
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            if (!serviceActive || !GuardianState.voiceDistressEnabled.value) return
+            val stale = recognizerActive && (System.currentTimeMillis() - lastSessionActivityMs) > 25_000L
+            if (!recognizerActive || stale) {
+                Log.d(TAG, "Watchdog keeping continuous voice listener active (stale=$stale)")
+                scheduleRestart(delayMs = 350L)
+            }
+            watchdogHandler.postDelayed(this, 8_000L)
+        }
+    }
 
     companion object {
         private const val TAG = "VoiceTriggerService"
@@ -145,6 +158,8 @@ class VoiceTriggerService : Service() {
             consecutiveErrors = 0
             serviceActive = true
             startListening()
+            watchdogHandler.removeCallbacks(watchdogRunnable)
+            watchdogHandler.postDelayed(watchdogRunnable, 8_000L)
         } else {
             Log.e(TAG, "Speech recognition NOT available on this device")
             GuardianState.setVoiceMicStatus("ERROR_UNAVAILABLE")
@@ -163,6 +178,7 @@ class VoiceTriggerService : Service() {
     private fun startListening() {
         if (!serviceActive || recognizerActive) return
         recognizerActive = true
+        lastSessionActivityMs = System.currentTimeMillis()
         Log.d(TAG, "startListening() called, creating SpeechRecognizer")
 
         recognizer?.destroy()
@@ -171,10 +187,12 @@ class VoiceTriggerService : Service() {
                 override fun onReadyForSpeech(params: Bundle?) {
                     Log.d(TAG, "onReadyForSpeech - microphone active, waiting for voice")
                     consecutiveErrors = 0
+                    lastSessionActivityMs = System.currentTimeMillis()
                     GuardianState.setVoiceMicStatus("LISTENING")
                 }
                 override fun onBeginningOfSpeech() {
                     Log.d(TAG, "onBeginningOfSpeech - voice detected")
+                    lastSessionActivityMs = System.currentTimeMillis()
                     GuardianState.setVoiceMicStatus("PROCESSING")
                 }
                 override fun onRmsChanged(rmsdB: Float) {
@@ -189,6 +207,7 @@ class VoiceTriggerService : Service() {
                     scheduleRestart(delayMs = 1200)
                 }
                 override fun onError(error: Int) {
+                    lastSessionActivityMs = System.currentTimeMillis()
                     val errorName = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO"
                         SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT"
@@ -287,6 +306,7 @@ class VoiceTriggerService : Service() {
         serviceActive = false
         recognizerActive = false
         restartHandler.removeCallbacksAndMessages(null)
+        watchdogHandler.removeCallbacks(watchdogRunnable)
         runCatching { recognizer?.cancel() }
         runCatching { recognizer?.destroy() }
         recognizer = null
@@ -298,6 +318,7 @@ class VoiceTriggerService : Service() {
      * before activating response workflows.
      */
     private fun handleTranscripts(bundle: Bundle) {
+        lastSessionActivityMs = System.currentTimeMillis()
         val matches = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return
         val configuredKeywords = GuardianState.voiceKeywords.value
         val cooldownMs = GuardianState.voiceCooldownSeconds.value * 1000L
@@ -305,17 +326,15 @@ class VoiceTriggerService : Service() {
 
         Log.d(TAG, "handleTranscripts: ${matches.size} results, keywords=$configuredKeywords")
 
-        // 1. Enforce cooldown safeguard against repeated alerts
+        // 1. Short per-utterance slack (default 2s) so interim+final for the same breath
+        //    don't double-fire, while repeating "help me"/"save me" triggers repetitively.
         val lastTrigger = GuardianState.lastVoiceTriggerTimeMs.value
         if (now - lastTrigger < cooldownMs) {
-            Log.d(TAG, "In cooldown period, ignoring")
-            GuardianState.setVoiceMicStatus("COOLDOWN")
+            Log.d(TAG, "Within ${cooldownMs}ms slack window, ignoring duplicate callback")
             return
         }
-
-        if (EscalationManager.isAlertInProgress()) {
-            Log.d(TAG, "Alert already in progress, ignoring")
-            return
+        if (GuardianState.voiceMicStatus.value == "COOLDOWN") {
+            GuardianState.setVoiceMicStatus("LISTENING")
         }
 
         for (rawTranscript in matches) {
@@ -344,53 +363,69 @@ class VoiceTriggerService : Service() {
                 continue
             }
 
-            // Valid distress keyword detected! Record trigger to initiate cooldown
+            // Valid distress keyword detected! Record trigger slack & increment sequence
+            voiceTriggerSeq++
+            val seq = voiceTriggerSeq
             GuardianState.recordVoiceTrigger(matchedKeyword, now)
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (GuardianState.voiceDistressEnabled.value) {
+                    GuardianState.setVoiceMicStatus("LISTENING")
+                }
+            }, cooldownMs)
 
-            // 5. Contextual Risk Fusion & Action Routing
+            // 5. Contextual Risk Fusion & Repetitive Action Routing
             val contextualRisk = GuardianState.riskScore.value
             val configuredAction = GuardianState.voiceTriggerAction.value
             val location = GuardianState.lastLocation.value
 
             when (configuredAction) {
                 "LOCAL_ALARM" -> {
-                    // Trigger deterrent alarm sound + notification on device without dispatching external SOS
-                    triggerLocalDeterrentAlarm(matchedKeyword)
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        if (GuardianState.voiceDistressEnabled.value) {
-                            GuardianState.resetVoiceCooldown()
-                        }
-                    }, cooldownMs)
+                    triggerLocalDeterrentAlarm(matchedKeyword, seq)
                 }
                 "AUTO_SOS" -> {
-                    // If ambient environmental context is elevated/critical, initiate escalation countdown.
-                    // If context is completely calm (safe daytime home), safely downgrade to confirmation.
-                    val fusedRisk = if (contextualRisk >= 0.50) 0.95 else 0.70
-                    val title = if (contextualRisk >= 0.50) {
-                        "Emergency Trigger Verified: \"$matchedKeyword\""
-                    } else {
-                        "Voice trigger heard: \"$matchedKeyword\""
+                    val fusedRisk = if (contextualRisk >= 0.50) 0.95 else 0.85
+                    if (EscalationManager.isAlertInProgress()) {
+                        EscalationManager.interruptCountdownForImmediateSos(this)
                     }
-                    EscalationManager.raiseCountdown(
-                        this, riskScore = fusedRisk, reason = "voice_distress_auto",
-                        title = title,
-                        lat = location?.first, lng = location?.second
+                    EscalationManager.raiseImmediate(
+                        this,
+                        riskScore = fusedRisk,
+                        reason = "voice_distress_auto_$seq",
+                        lat = location?.first,
+                        lng = location?.second,
+                        title = "🚨 Auto-SOS #$seq: \"$matchedKeyword\""
                     )
                 }
                 else -> {
-                    // Default: Confirmation countdown (15s cancelable screen)
-                    EscalationManager.raiseCountdown(
-                        this, riskScore = 0.85, reason = "voice_distress_confirmation",
-                        title = "Heard safe-word phrase: \"$matchedKeyword\"",
-                        lat = location?.first, lng = location?.second
-                    )
+                    // Default "CONFIRMATION": 1st trigger starts 15s countdown + warning alarm;
+                    // repeating "help me" / "save me" escalates immediately to SOS + full siren + notification!
+                    if (EscalationManager.isAlertInProgress()) {
+                        EscalationManager.interruptCountdownForImmediateSos(this)
+                        EscalationManager.raiseImmediate(
+                            this,
+                            riskScore = 0.95,
+                            reason = "voice_distress_repeat_$seq",
+                            lat = location?.first,
+                            lng = location?.second,
+                            title = "🚨 Repeat Voice SOS #$seq: \"$matchedKeyword\""
+                        )
+                    } else {
+                        EscalationManager.raiseCountdown(
+                            this,
+                            riskScore = 0.85,
+                            reason = "voice_distress_confirmation",
+                            title = "Heard safe-word #$seq: \"$matchedKeyword\"",
+                            lat = location?.first,
+                            lng = location?.second
+                        )
+                    }
                 }
             }
             return
         }
     }
 
-    private fun triggerLocalDeterrentAlarm(matchedKeyword: String) {
+    private fun triggerLocalDeterrentAlarm(matchedKeyword: String, seq: Int) {
         AlarmSirenPlayer.startSiren(applicationContext, durationMs = 12_000L)
         runCatching {
             val openAppIntent = PendingIntent.getActivity(
@@ -398,14 +433,14 @@ class VoiceTriggerService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(this, SafeHerApp.SOS_CHANNEL_ID)
-                .setContentTitle("🔊 Distress Alarm Active")
+                .setContentTitle("🔊 Distress Alarm #$seq Active")
                 .setContentText("Safe-word \"$matchedKeyword\" detected — deterrent siren sounding")
                 .setSmallIcon(R.drawable.ic_shield)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setContentIntent(openAppIntent)
                 .setAutoCancel(true)
                 .build()
-            getSystemService(NotificationManager::class.java)?.notify(2002, notification)
+            getSystemService(NotificationManager::class.java)?.notify(3000 + (seq % 1000), notification)
         }
     }
 

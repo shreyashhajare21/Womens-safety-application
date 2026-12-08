@@ -536,7 +536,7 @@ fun GuardianStatusScreen(
                         ) {
                             Text("Alert Cooldown:", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(10, 15, 30).forEach { sec ->
+                                listOf(2, 5, 10, 15).forEach { sec ->
                                     val isSelected = voiceCooldown == sec
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),

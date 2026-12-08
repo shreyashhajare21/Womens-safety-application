@@ -1229,8 +1229,9 @@ function logVoice(msg){
   while(log.children.length > 6) log.removeChild(log.lastChild);
 }
 
+let voiceTriggerCount = 0;
+
 function handleVoiceTrigger(phrase, transcript){
-  if(currentCountdown) return; // already escalating, don't double-fire
   const now = Date.now();
 
   // 1. Anti-Accidental Collision Filter: reject benign non-emergency dialogue
@@ -1244,12 +1245,10 @@ function handleVoiceTrigger(phrase, transcript){
     return;
   }
 
-  // 2. Cooldown Safeguard (4s anti-echo debounce so repeated distress calls work cleanly)
-  const cooldownMs = 4000;
-  if((now - lastVoiceTriggerAt) < cooldownMs){
-    const remainSec = Math.ceil((cooldownMs - (now - lastVoiceTriggerAt)) / 1000);
-    const echo = document.getElementById('voiceEcho');
-    if(echo) echo.textContent = `⏳ Debounced (${remainSec}s) — recognized "${phrase}"`;
+  // 2. Short per-utterance slack (1.8s) so interim+final for the same breath don't double-fire,
+  //    while repeating "help me" / "save me" 2+ seconds later fires repetitively every time.
+  const REPEAT_SLACK_MS = 1800;
+  if((now - lastVoiceTriggerAt) < REPEAT_SLACK_MS){
     return;
   }
   lastVoicePhrase = phrase;
@@ -1257,39 +1256,53 @@ function handleVoiceTrigger(phrase, transcript){
   lastVoiceTriggerAt = now;
   lastVoiceUtterance = '';
   voiceRolling = []; // clear rolling buffer so old words cannot re-trigger next cycle
+  voiceTriggerCount++;
 
   const actionSelect = document.getElementById('voiceActionSelect');
   const action = actionSelect ? actionSelect.value : 'confirmation';
-  const ambientRisk = (typeof currentScore === 'number') ? currentScore : 0.15;
+  const factors = [{name:'Voice distress', value:1, level:'CRITICAL'}];
 
-  logVoice(`🚨 TRIGGER: "${phrase}" (${action.toUpperCase()})`);
+  logVoice(`🚨 TRIGGER #${voiceTriggerCount}: "${phrase}" (${action.toUpperCase()})`);
 
   const echo = document.getElementById('voiceEcho');
   if(echo){
-    echo.textContent = `🚨 Heard: "${transcript}" → ${action === 'local_alarm' ? 'local siren sounding' : 'emergency confirmation active'}`;
+    echo.textContent = `🚨 #${voiceTriggerCount} Heard: "${transcript}" → alarm & alert fired`;
     echo.style.color = 'var(--critical)';
-    setTimeout(()=>{ echo.style.color = ''; }, 5000);
+    setTimeout(()=>{ echo.style.color = ''; }, 4000);
   }
 
-  // 3. Workflow Routing
+  // 3. Workflow Routing — repetitive alarms, notifications & Auto-SOS on every trigger
   if(action === 'local_alarm'){
-    // Deterrent local alarm only: sound continuous siren tone + browser notification
-    logVoice(`🔊 Local siren sounding (deterrent mode)`);
-    startSirenAlarm('siren', 12000);
-    sendBrowserNotification('🔊 SafeHer+ Distress Alarm', `Heard "${phrase}" — local emergency siren active`);
-    toast(`🔊 Safe-word "${phrase}" detected — alarm sounding!`);
+    logVoice(`🔊 Local siren #${voiceTriggerCount} sounding`);
+    startSirenAlarm('siren', 10000);
+    sendBrowserNotification(`🔊 SafeHer+ Alarm #${voiceTriggerCount}`, `Heard "${phrase}" — deterrent siren sounding`);
+    toast(`🔊 #${voiceTriggerCount} "${phrase}" detected — alarm & notification fired!`);
     return;
   }
 
-  // Multimodal Contextual Fusion (Requirement 4)
-  const factors = [{name:'Voice distress', value:1, level:'CRITICAL'}];
-  addIncident('anomaly', 'CRITICAL', 0.95, factors, `Heard trigger phrase "${phrase}" in: "${transcript}"`);
+  if(action === 'auto_sos'){
+    // Immediate Auto-SOS + full siren + notification on EVERY spoken distress phrase
+    startSirenAlarm('siren', 12000);
+    deliverAlert('voice_auto_sos', 0.95, factors);
+    sendBrowserNotification(`🚨 SafeHer+ Auto-SOS #${voiceTriggerCount}`, `Repeated voice trigger "${phrase}" — SOS & live location sent!`);
+    toast(`🚨 Auto-SOS #${voiceTriggerCount} sent for "${phrase}" — alarm sounding!`);
+    return;
+  }
 
-  if(action === 'auto_sos' && ambientRisk >= 0.50){
-    armCountdown(0.95, factors, `High-distress voice trigger "${phrase}" confirmed in high-risk context`);
+  // Default "confirmation" mode:
+  // 1st trigger starts 15s confirmation countdown; repeating while countdown is active
+  // (or triggering again) dispatches Auto-SOS + full siren + notification immediately!
+  if(currentCountdown){
+    clearInterval(currentCountdown);
+    currentCountdown = null;
+    document.getElementById('countdownBanner').classList.remove('show');
+    startSirenAlarm('siren', 12000);
+    deliverAlert('voice_repeat_sos', 0.95, factors);
+    sendBrowserNotification(`🚨 SafeHer+ Repeat SOS #${voiceTriggerCount}`, `Confirmed by repeated "${phrase}" — emergency SOS sent!`);
+    toast(`🚨 Repeat trigger #${voiceTriggerCount} ("${phrase}") — Auto-SOS sent immediately!`);
   } else {
-    // Confirmation countdown window (gives user time to cancel false alarms)
-    armCountdown(0.85, factors, `Safe-word "${phrase}" detected (15s confirmation window)`);
+    addIncident('anomaly', 'CRITICAL', 0.95, factors, `Voice trigger #${voiceTriggerCount} ("${phrase}") in: "${transcript}"`);
+    armCountdown(0.85, factors, `Safe-word #${voiceTriggerCount} "${phrase}" detected`);
   }
 }
 
