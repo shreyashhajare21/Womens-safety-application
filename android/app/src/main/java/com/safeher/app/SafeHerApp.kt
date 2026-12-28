@@ -49,9 +49,11 @@ class SafeHerApp : Application() {
         // 4. Schedule WorkManager periodic synchronization
         SafeHerSyncWorker.schedulePeriodic(this)
 
-        // 5. Bootstrap device authentication
+        // 5. Bootstrap device authentication & restore live sharing session if active
         appScope.launch {
+            GuardianState.setUserDisplayName(AuthTokenStore.loadDisplayName(this@SafeHerApp))
             bootstrapDeviceAuth()
+            com.safeher.app.service.EmergencyLocationSharingManager.restoreOrSyncActiveSession(this@SafeHerApp)
         }
 
         // 5. Reactive sync on network return
@@ -62,7 +64,20 @@ class SafeHerApp : Application() {
                     if (Session.token.isNullOrBlank()) {
                         bootstrapDeviceAuth()
                     }
+                    com.safeher.app.service.EmergencyLocationSharingManager.restoreOrSyncActiveSession(this@SafeHerApp)
                     SafeHerSyncWorker.enqueueImmediate(this@SafeHerApp)
+                    val locReq = androidx.work.OneTimeWorkRequestBuilder<com.safeher.app.service.LocationSyncWorker>()
+                        .setConstraints(
+                            androidx.work.Constraints.Builder()
+                                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                                .build()
+                        )
+                        .build()
+                    androidx.work.WorkManager.getInstance(this@SafeHerApp).enqueueUniqueWork(
+                        "safeher_location_flush",
+                        androidx.work.ExistingWorkPolicy.REPLACE,
+                        locReq
+                    )
                 }
                 wasOnline = online
             }
@@ -74,6 +89,11 @@ class SafeHerApp : Application() {
         val stored = AuthTokenStore.load(this)
         if (!stored.isNullOrBlank()) {
             Session.token = stored
+            runCatching { RetrofitClient.api.getMe("Bearer $stored") }
+                .onSuccess {
+                    AuthTokenStore.saveDisplayName(this, it.name)
+                    GuardianState.setUserDisplayName(it.name)
+                }
             return
         }
         val deviceId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"

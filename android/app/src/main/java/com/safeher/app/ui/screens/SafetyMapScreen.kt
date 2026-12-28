@@ -56,6 +56,10 @@ fun SafetyMapScreen(
     val queuedPoints by GuardianState.queuedLocationPoints.collectAsState()
     val emergencyNotice by GuardianState.emergencyNotice.collectAsState()
     val activeJourney by GuardianState.activeJourney.collectAsState()
+    val locationSharing by GuardianState.locationSharing.collectAsState()
+    val lastAccuracyM by GuardianState.lastLocationAccuracyM.collectAsState()
+    val emergencyDelivery by GuardianState.emergencyDelivery.collectAsState()
+    val emergencyCalling by GuardianState.emergencyCalling.collectAsState()
 
     val db = remember { AppDatabase.getInstance(context) }
     val cachedRiskZones by db.riskZoneDao().observeAllZones().collectAsState(initial = emptyList())
@@ -288,8 +292,9 @@ fun SafetyMapScreen(
                     // Live GPS Location HUD Display
                     lastLocation?.let { (lat, lng) ->
                         Spacer(modifier = Modifier.height(6.dp))
+                        val accSuffix = lastAccuracyM?.let { " (±${it.toInt()}m)" } ?: ""
                         Text(
-                            text = "📍 Live Location: %.4f, %.4f".format(lat, lng),
+                            text = "📍 Live Location: %.4f, %.4f%s".format(lat, lng, accSuffix),
                             color = Color(0xFF64B5F6),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -301,6 +306,71 @@ fun SafetyMapScreen(
                             color = Color(0xFFF0B93D),
                             fontSize = 12.sp
                         )
+                    }
+
+                    if (locationSharing.isActive) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF5A1025),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "🔴 LIVE SHARING ACTIVE (${locationSharing.intervalSeconds}s interval)",
+                                color = Color(0xFFFFD166),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    emergencyDelivery?.let { delivery ->
+                        if (delivery.contacts.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Button(
+                                onClick = {
+                                    com.safeher.app.service.EmergencyNotificationDelivery.openSystemSmsComposer(
+                                        context = context,
+                                        phoneNumbers = delivery.contacts.map { it.phoneNumber },
+                                        message = delivery.formattedMessage
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8)),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "💬 Open SMS Composer (${delivery.contacts.size} contacts · Unverified)",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    emergencyCalling?.currentCandidate?.let { cand ->
+                        if (!emergencyCalling!!.isCancelled) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Button(
+                                onClick = {
+                                    com.safeher.app.service.EmergencyCallController.openDialerForCurrentCandidate(context)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C1C)),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "📞 Open Dialer: P${cand.priority} ${cand.name} (ACTION_DIAL)",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
 
                     if (queuedPoints > 0) {

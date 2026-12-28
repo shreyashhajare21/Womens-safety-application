@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.safeher.app.data.AppDatabase
+import com.safeher.app.data.AuthTokenStore
 import com.safeher.app.data.GuardianState
 import com.safeher.app.network.LocationRequest
 import com.safeher.app.network.RetrofitClient
@@ -12,15 +13,8 @@ import com.safeher.app.network.SosRequest
 import com.safeher.app.network.SyncBatchRequest
 
 /**
- * Drains everything that piled up locally while offline — both
- * [com.safeher.app.data.QueuedLocationEntity] GPS fixes and
- * [com.safeher.app.data.QueuedSosEntity] auto-SOS events already sent via
- * SMS in the moment — and uploads them in one batch via /sync/batch as
- * soon as connectivity returns, so the backend's incident history, risk
- * model, and admin dashboard all catch up.
- *
- * Scheduled whenever GuardianState.isOnline flips back to true (see
- * LocationTrackingService's collector on that StateFlow).
+ * Drains queued offline GPS fixes (including live sharing fixes with accuracy & session ID)
+ * and queued SOS events via /sync/batch as soon as connectivity returns.
  */
 class LocationSyncWorker(
     context: Context,
@@ -28,6 +22,10 @@ class LocationSyncWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        val token = Session.token ?: AuthTokenStore.load(applicationContext)
+        if (token.isNullOrBlank()) return Result.retry()
+        Session.token = token
+
         val db = AppDatabase.getInstance(applicationContext)
         val locDao = db.queuedLocationDao()
         val sosDao = db.queuedSosDao()
@@ -36,11 +34,24 @@ class LocationSyncWorker(
         val pendingSos = sosDao.getAll()
         if (pendingLocs.isEmpty() && pendingSos.isEmpty()) return Result.success()
 
+        val activeShareSessionId = GuardianState.locationSharing.value.sessionPublicId
+
         val ok = runCatching {
             RetrofitClient.api.syncBatch(
-                Session.bearer,
+                "Bearer $token",
                 SyncBatchRequest(
-                    locations = pendingLocs.map { LocationRequest(it.lat, it.lng, was_offline = true) },
+                    locations = pendingLocs.map {
+                        LocationRequest(
+                            lat = it.lat,
+                            lng = it.lng,
+                            speed_mps = it.speedMps,
+                            was_offline = true,
+                            timestamp = EmergencyLocationSharingPolicy.formatUtcIso(it.capturedAtEpochMs),
+                            client_id = it.clientId.ifBlank { null },
+                            accuracy_m = it.accuracyM?.toDouble(),
+                            sharing_session_id = it.sharingSessionId ?: activeShareSessionId
+                        )
+                    },
                     sos_events = pendingSos.map {
                         SosRequest(it.lat, it.lng, it.reason, it.riskScore, delivered_via = "queued_offline")
                     }

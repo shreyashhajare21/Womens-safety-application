@@ -59,6 +59,8 @@ fun AuthProfileScreen(
                 RetrofitClient.api.getMe(Session.bearer)
             }.onSuccess { user ->
                 currentUser = user
+                AuthTokenStore.saveDisplayName(context, user.name)
+                com.safeher.app.data.GuardianState.setUserDisplayName(user.name)
                 errorMessage = null
             }.onFailure {
                 // Token may be expired or invalid
@@ -296,14 +298,14 @@ fun AuthProfileScreen(
 
                         val fineLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                         val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                        val sms = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
                         val bt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
                         } else true
 
                         PermissionRow("Fine GPS Location", fineLocation)
                         PermissionRow("Distress Audio / Mic", mic)
-                        PermissionRow("Offline SIM SMS Fallback", sms)
+                        PermissionRow("System SMS Composer (No SEND_SMS)", true)
+                        PermissionRow("Emergency Dialer (ACTION_DIAL · No CALL_PHONE)", true)
                         PermissionRow("Wearable / Bluetooth Link", bt)
                     }
                 }
@@ -404,6 +406,8 @@ fun AuthProfileScreen(
                                             RetrofitClient.api.getMe(Session.bearer)
                                         }.onSuccess { user ->
                                             currentUser = user
+                                            AuthTokenStore.saveDisplayName(context, user.name)
+                                            com.safeher.app.data.GuardianState.setUserDisplayName(user.name)
                                             successMessage = "Signed in as ${user.name}."
                                             emailInput = ""
                                             passwordInput = ""
@@ -494,6 +498,8 @@ fun AuthProfileScreen(
                                             RetrofitClient.api.getMe(Session.bearer)
                                         }.onSuccess { user ->
                                             currentUser = user
+                                            AuthTokenStore.saveDisplayName(context, user.name)
+                                            com.safeher.app.data.GuardianState.setUserDisplayName(user.name)
                                             successMessage = "Account created and authenticated."
                                             nameInput = ""
                                             emailInput = ""

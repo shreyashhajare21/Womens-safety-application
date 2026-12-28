@@ -142,11 +142,19 @@ class SafeHerSyncWorker(
                     db.riskAssessmentDao().updateSyncStatus(pendingAssessments.map { it.clientId }, SyncStatus.SYNCED)
                 }
                 if (pendingAlerts.isNotEmpty()) {
+                    val syncedMsg = "Recorded on SafeHer server after offline sync (end-device push/SMS unverified)"
                     db.emergencyAlertDao().updateAlertsSyncStatus(
                         pendingAlerts.map { it.clientId },
                         SyncStatus.SYNCED,
-                        "Delivered to SafeHer Network & Contacts"
+                        syncedMsg
                     )
+                    val curDelivery = GuardianState.emergencyDelivery.value
+                    if (curDelivery != null && pendingAlerts.any { it.clientId == curDelivery.alertClientId }) {
+                        GuardianState.updateNetworkDeliveryStatus(
+                            networkState = com.safeher.app.data.NetworkDeliveryState.RECORDED_SIMULATED_UNVERIFIED,
+                            detail = syncedMsg
+                        )
+                    }
                 }
                 if (pendingBehavior.isNotEmpty()) {
                     db.behaviorObservationDao().updateObservationsSyncStatus(pendingBehavior.map { it.clientId }, SyncStatus.SYNCED)
@@ -169,6 +177,13 @@ class SafeHerSyncWorker(
                 }
                 db.riskZoneDao().insertZones(localZones)
                 Log.i(TAG, "Cached ${localZones.size} remote risk zones locally.")
+            }
+
+            // 5. Sync offline Emergency Contacts & settings
+            runCatching {
+                com.safeher.app.data.EmergencyContactsRepository(applicationContext).syncPendingWithServer()
+            }.onFailure {
+                Log.w(TAG, "Contact sync deferred: ${it.message}")
             }
 
             GuardianState.setQueuedPoints(0)

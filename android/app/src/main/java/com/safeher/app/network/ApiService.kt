@@ -7,8 +7,76 @@ import retrofit2.http.*
 data class RegisterRequest(val name: String, val email: String, val password: String)
 data class TokenResponse(val access_token: String, val token_type: String)
 data class UserResponse(val id: Int, val name: String, val email: String, val is_admin: Boolean = false, val role: String = "user")
-data class ContactRequest(val name: String, val phone: String)
-data class ContactResponse(val id: Int, val name: String, val phone: String)
+data class ContactRequest(
+    val name: String,
+    val phone: String,
+    val country_code: String = "+91",
+    val relationship: String = "Family",
+    val priority: Int = 1,
+    val is_selected: Boolean = true
+)
+data class ContactResponse(
+    val id: Int,
+    val name: String,
+    val country_code: String = "+91",
+    val phone: String,
+    val phone_normalized: String? = null,
+    val relationship: String = "Family",
+    val priority: Int = 1,
+    val is_selected: Boolean = true,
+    val updated_at: String? = null
+)
+data class ContactSelectionRequest(val selected_ids: List<Int>)
+data class EmergencyContactSettingsRequest(
+    val emergency_calling_enabled: Boolean? = null,
+    val call_priority_only: Boolean? = null,
+    val call_confirmation_required: Boolean? = null,
+    val location_sharing_enabled: Boolean? = null,
+    val location_sharing_mode: String? = null,
+    val include_live_tracking_link: Boolean? = null,
+    val consent_accepted: Boolean? = null
+)
+data class EmergencyContactSettingsResponse(
+    val emergency_calling_enabled: Boolean,
+    val call_priority_only: Boolean,
+    val call_confirmation_required: Boolean,
+    val location_sharing_enabled: Boolean,
+    val location_sharing_mode: String,
+    val include_live_tracking_link: Boolean,
+    val consent_accepted: Boolean,
+    val consent_timestamp: String? = null,
+    val privacy_policy_version: String,
+    val privacy_notice: String
+)
+data class ContactTestRequest(
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val include_sample_location: Boolean = true
+)
+data class TestedContactItem(
+    val id: Int,
+    val name: String,
+    val phone_normalized: String,
+    val relationship: String,
+    val priority: Int,
+    val would_receive_sms: Boolean,
+    val would_receive_call: Boolean
+)
+data class ContactTestResponse(
+    val is_dry_run: Boolean,
+    val real_alert_sent: Boolean,
+    val status: String,
+    val total_contacts: Int,
+    val selected_count: Int,
+    val primary_contact: TestedContactItem? = null,
+    val tested_contacts: List<TestedContactItem> = emptyList(),
+    val emergency_calling_enabled: Boolean,
+    val location_sharing_enabled: Boolean,
+    val location_sharing_mode: String,
+    val consent_accepted: Boolean,
+    val simulated_message_preview: String,
+    val warnings: List<String> = emptyList()
+)
 
 data class LocationRequest(
     val lat: Double,
@@ -17,7 +85,81 @@ data class LocationRequest(
     val was_offline: Boolean = false,
     val timestamp: String? = null,
     val journey_client_id: String? = null,
-    val client_id: String? = null
+    val client_id: String? = null,
+    val accuracy_m: Double? = null,
+    val sharing_session_id: String? = null
+)
+
+data class LocationShareStartRequest(
+    val sos_alert_id: Int? = null,
+    val duration_minutes: Int = 60,
+    val update_interval_seconds: Int = 10,
+    val reason: String = "emergency_sos",
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val accuracy_m: Double? = null,
+    val speed_mps: Double = 0.0
+)
+
+data class LocationShareSessionResponse(
+    val session_public_id: String,
+    val status: String,
+    val reason: String,
+    val update_interval_seconds: Int,
+    val created_at: String,
+    val expires_at: String,
+    val tracking_token: String? = null,
+    val tracking_url: String? = null,
+    val google_maps_url: String? = null,
+    val last_lat: Double? = null,
+    val last_lng: Double? = null,
+    val last_accuracy_m: Double? = null,
+    val last_location_at: String? = null
+)
+
+data class LocationShareStatusResponse(
+    val active: Boolean,
+    val session: LocationShareSessionResponse? = null
+)
+
+data class LocationShareUpdateRequest(
+    val session_public_id: String? = null,
+    val client_id: String? = null,
+    val lat: Double,
+    val lng: Double,
+    val accuracy_m: Double? = null,
+    val speed_mps: Double = 0.0,
+    val was_offline: Boolean = false,
+    val timestamp: String? = null,
+    val reject_inaccurate: Boolean = true
+)
+
+data class LocationShareUpdateResponse(
+    val accepted: Boolean,
+    val session_active: Boolean,
+    val status: String,
+    val session_public_id: String? = null,
+    val google_maps_url: String? = null,
+    val warning: String? = null,
+    val timestamp: String
+)
+
+data class LocationShareStopRequest(
+    val session_public_id: String? = null,
+    val resolution_status: String = "stopped"
+)
+
+data class LocationShareStopResponse(
+    val stopped: Boolean,
+    val session_public_id: String? = null,
+    val stopped_sessions: Int? = null,
+    val status: String
+)
+
+data class LocationShareRevokeResponse(
+    val revoked: Boolean,
+    val session_public_id: String,
+    val status: String
 )
 
 data class SensorReadingRequest(
@@ -75,6 +217,15 @@ data class SosRequest(
     val delivered_via: String = "network",
     val client_id: String? = null
 )
+data class SOSPreparedContactDto(
+    val id: Int,
+    val name: String,
+    val phone_normalized: String,
+    val relationship: String,
+    val priority: Int,
+    val status: String = "REQUIRES_USER_ACTION"
+)
+
 data class SosResponse(
     val id: Int,
     val client_id: String? = null,
@@ -84,7 +235,36 @@ data class SosResponse(
     val risk_score: Double,
     val status: String,
     val delivered_via: String,
-    val timestamp: String
+    val timestamp: String,
+    val tracking_session_id: String? = null,
+    val tracking_url: String? = null,
+    val tracking_expires_at: String? = null,
+    val google_maps_url: String? = null,
+    val network_delivery_status: String = "pending",
+    val network_delivery_verified: Boolean = false,
+    val network_dispatch_attempts: Int = 0,
+    val prepared_contacts: List<SOSPreparedContactDto> = emptyList()
+)
+
+data class SOSDeliveryStatusResponse(
+    val alert_id: Int,
+    val client_id: String? = null,
+    val network_delivery_status: String,
+    val network_delivery_verified: Boolean,
+    val network_dispatch_attempts: Int,
+    val dispatch_error: String? = null,
+    val last_dispatch_attempt_at: String? = null,
+    val prepared_contacts: List<SOSPreparedContactDto> = emptyList()
+)
+
+data class SOSRetryResponse(
+    val alert_id: Int,
+    val retried: Boolean,
+    val already_dispatched: Boolean,
+    val network_delivery_status: String,
+    val network_delivery_verified: Boolean,
+    val network_dispatch_attempts: Int,
+    val detail: String
 )
 data class SosCancelRequest(val alert_id: Int)
 
@@ -211,14 +391,76 @@ interface ApiService {
     @POST("contacts")
     suspend fun addContact(@Header("Authorization") bearer: String, @Body body: ContactRequest): ContactResponse
 
+    @PUT("contacts/{id}")
+    suspend fun updateContact(@Header("Authorization") bearer: String, @Path("id") id: Int, @Body body: ContactRequest): ContactResponse
+
+    @PUT("contacts/selection")
+    suspend fun updateContactSelection(@Header("Authorization") bearer: String, @Body body: ContactSelectionRequest): List<ContactResponse>
+
     @DELETE("contacts/{id}")
     suspend fun deleteContact(@Header("Authorization") bearer: String, @Path("id") id: Int)
+
+    @GET("contacts/settings")
+    suspend fun getContactSettings(@Header("Authorization") bearer: String): EmergencyContactSettingsResponse
+
+    @PUT("contacts/settings")
+    suspend fun updateContactSettings(@Header("Authorization") bearer: String, @Body body: EmergencyContactSettingsRequest): EmergencyContactSettingsResponse
+
+    @POST("contacts/test")
+    suspend fun testEmergencyContacts(@Header("Authorization") bearer: String, @Body body: ContactTestRequest = ContactTestRequest()): ContactTestResponse
 
     @POST("location/ping")
     suspend fun pingLocation(@Header("Authorization") bearer: String, @Body body: LocationRequest)
 
     @POST("risk/assess")
     suspend fun assessRisk(@Header("Authorization") bearer: String, @Body body: RiskContextRequest): RiskAssessmentResponse
+
+    @POST("location/share/start")
+    suspend fun startLocationSharing(
+        @Header("Authorization") bearer: String,
+        @Body body: LocationShareStartRequest
+    ): LocationShareSessionResponse
+
+    @GET("location/share/active")
+    suspend fun getActiveLocationSharing(
+        @Header("Authorization") bearer: String
+    ): LocationShareStatusResponse
+
+    @POST("location/share/update")
+    suspend fun updateSharedLocation(
+        @Header("Authorization") bearer: String,
+        @Body body: LocationShareUpdateRequest
+    ): LocationShareUpdateResponse
+
+    @POST("location/share/stop")
+    suspend fun stopLocationSharing(
+        @Header("Authorization") bearer: String,
+        @Body body: LocationShareStopRequest
+    ): LocationShareStopResponse
+
+    @POST("location/share/{sessionPublicId}/revoke")
+    suspend fun revokeLocationSharingLink(
+        @Header("Authorization") bearer: String,
+        @Path("sessionPublicId") sessionPublicId: String
+    ): LocationShareRevokeResponse
+
+    @POST("sos/{id}/resolve")
+    suspend fun resolveSos(
+        @Header("Authorization") bearer: String,
+        @Path("id") id: Int
+    ): Map<String, Any?>
+
+    @GET("sos/{id}/delivery-status")
+    suspend fun getSosDeliveryStatus(
+        @Header("Authorization") bearer: String,
+        @Path("id") id: Int
+    ): SOSDeliveryStatusResponse
+
+    @POST("sos/{id}/retry-notification")
+    suspend fun retrySosNotification(
+        @Header("Authorization") bearer: String,
+        @Path("id") id: Int
+    ): SOSRetryResponse
 
     @POST("sos/arm")
     suspend fun armSos(@Header("Authorization") bearer: String, @Body body: SosRequest): SosResponse

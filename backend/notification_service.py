@@ -185,7 +185,14 @@ class NotificationService:
         return cls.send_multicast(tokens, title, body, data)
 
     @classmethod
-    def send_emergency_sos_broadcast(cls, db, user, alert) -> Dict[str, Any]:
+    def send_emergency_sos_broadcast(
+        cls,
+        db,
+        user,
+        alert,
+        tracking_url: Optional[str] = None,
+        google_maps_url: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Dispatches emergency alert to user's registered devices and guardian contacts.
         Emergency alerts are life-critical and never suppressed by cooldowns.
@@ -193,16 +200,24 @@ class NotificationService:
         # Always record/refresh emergency dispatch without suppression
         cls.check_and_update_cooldown(user.id, "EMERGENCY", "CRITICAL", 1.0, alert.lat, alert.lng)
 
-        title = "EMERGENCY: SafeHer SOS Triggered"
-        body = f"SOS from {user.name} at {alert.lat:.4f}, {alert.lng:.4f}. Reason: {alert.reason}."
+        coords_text = (
+            f"{alert.lat:.4f}, {alert.lng:.4f}"
+            if (alert.lat is not None and alert.lng is not None)
+            else "unavailable"
+        )
+        title = "EMERGENCY: SafeHer+ SOS Triggered"
+        link_suffix = f" Live track: {tracking_url}" if tracking_url else ""
+        body = f"SOS from {user.name} at {coords_text}. Reason: {alert.reason}.{link_suffix}"
         data = {
             "type": "EMERGENCY",
             "alert_id": str(alert.id),
             "user_id": str(user.id),
             "user_name": str(user.name),
-            "lat": str(alert.lat or ""),
-            "lng": str(alert.lng or ""),
+            "lat": str(alert.lat if alert.lat is not None else ""),
+            "lng": str(alert.lng if alert.lng is not None else ""),
             "reason": str(alert.reason or "manual"),
+            "tracking_url": str(tracking_url or ""),
+            "google_maps_url": str(google_maps_url or ""),
             "timestamp": str(alert.timestamp.isoformat() if hasattr(alert.timestamp, 'isoformat') else alert.timestamp)
         }
         return cls.notify_user_devices(db, user.id, title, body, data)

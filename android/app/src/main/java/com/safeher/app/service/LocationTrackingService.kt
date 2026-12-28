@@ -1,27 +1,36 @@
 package com.safeher.app.service
 
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.work.*
 import com.google.android.gms.location.*
+import com.safeher.app.MainActivity
 import com.safeher.app.R
 import com.safeher.app.SafeHerApp
 import com.safeher.app.data.AppDatabase
 import com.safeher.app.data.GuardianState
 import com.safeher.app.data.QueuedLocationEntity
 import com.safeher.app.network.LocationRequest as SafeHerLocationRequest
+import com.safeher.app.network.LocationShareStopRequest
+import com.safeher.app.network.LocationShareUpdateRequest
 import com.safeher.app.network.RetrofitClient
 import com.safeher.app.network.Session
 import kotlinx.coroutines.CoroutineScope
@@ -29,23 +38,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 
 /**
- * Battery-optimized, adaptive GPS tracking service.
+ * Battery-optimized, adaptive GPS tracking & Emergency Live Location Sharing foreground service.
  *
  * Implements context-aware location update intervals:
- * - 2-5 seconds during emergencies, high risk, or route deviations.
- * - 15-30 seconds during active journeys.
- * - 60-180 seconds when stationary / idle or in battery saver mode.
+ * - 2s during active SOS/critical emergencies.
+ * - Configurable 5-120s (default 10s) when Emergency Live Location Sharing is active.
+ * - 15-30s during active journeys.
+ * - 90-180s when stationary / idle or in battery saver mode.
  *
- * Explicitly validates permissions, handles missing GPS / downtime gracefully,
- * and maintains offline durability via Room DB without dropping fixes.
+ * Continues collecting permitted updates when backgrounded, handles GPS-disabled,
+ * denied permissions, poor accuracy fixes, network disconnection, and drains queued fixes on recovery.
  */
 class LocationTrackingService : Service() {
 
     companion object {
         private const val TAG = "LocationTrackingService"
+        private const val NOTIFICATION_ID = 1001
         const val ACTION_REFRESH_LOCATION = "com.safeher.app.service.ACTION_REFRESH_LOCATION"
+        const val ACTION_START_EMERGENCY_SHARING = "com.safeher.app.service.ACTION_START_EMERGENCY_SHARING"
+        const val ACTION_STOP_EMERGENCY_SHARING = "com.safeher.app.service.ACTION_STOP_EMERGENCY_SHARING"
+        const val EXTRA_SHARE_INTERVAL_SECONDS = "extra_share_interval_seconds"
 
         fun requestImmediateRefresh(context: Context) {
             val intent = Intent(context, LocationTrackingService::class.java).apply {
@@ -66,18 +84,39 @@ class LocationTrackingService : Service() {
 
     private val nativeListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            // Use native GPS/Network provider as immediate fallback when FusedLocation lags
             val lastFixMs = GuardianState.lastFixEpochMs.value
-            if (lastFixMs == 0L || (System.currentTimeMillis() - lastFixMs) >= 8_000L) {
-                Log.d(TAG, "Native LocationManager fix: ${location.latitude}, ${location.longitude}")
-                GuardianState.updateLastLocation(location.latitude, location.longitude)
-                handleFix(location.latitude, location.longitude, location.speed.toDouble())
+            val shareIntervalMs = if (GuardianState.locationSharing.value.isActive) {
+                GuardianState.locationSharing.value.intervalSeconds * 1000L
+            } else {
+                8_000L
+            }
+            if (lastFixMs == 0L || (System.currentTimeMillis() - lastFixMs) >= shareIntervalMs) {
+                processLocationFix(location)
             }
         }
+
         @Deprecated("Deprecated in Android API 29")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        override fun onProviderEnabled(provider: String) {}
-        override fun onProviderDisabled(provider: String) {}
+
+        override fun onProviderEnabled(provider: String) {
+            if (provider == LocationManager.GPS_PROVIDER || provider == LocationManager.NETWORK_PROVIDER) {
+                GuardianState.setLocationProviderStatus("OK")
+            }
+        }
+
+        override fun onProviderDisabled(provider: String) {
+            val anyEnabled = EmergencyLocationSharingManager.isGpsEnabled(this@LocationTrackingService)
+            if (!anyEnabled) {
+                GuardianState.setLocationProviderStatus("GPS_DISABLED")
+                val current = GuardianState.locationSharing.value
+                if (current.isActive) {
+                    GuardianState.updateLocationSharing(
+                        current.copy(warning = "Device GPS is disabled. Enable location to resume live sharing.")
+                    )
+                    updateNotification()
+                }
+            }
+        }
     }
 
     private val locationCallback = object : LocationCallback() {
@@ -86,13 +125,15 @@ class LocationTrackingService : Service() {
                 GuardianState.setAssessmentUnavailable("GPS fix lost or pending")
                 return
             }
-            GuardianState.updateLastLocation(loc.latitude, loc.longitude)
-            handleFix(loc.latitude, loc.longitude, loc.speed.toDouble())
+            processLocationFix(loc)
         }
 
         override fun onLocationAvailability(avail: LocationAvailability) {
             if (!avail.isLocationAvailable) {
                 Log.w(TAG, "Fused location temporarily unavailable; native listener fallback active")
+                if (!EmergencyLocationSharingManager.isGpsEnabled(this@LocationTrackingService)) {
+                    GuardianState.setLocationProviderStatus("GPS_DISABLED")
+                }
             }
         }
     }
@@ -104,7 +145,7 @@ class LocationTrackingService : Service() {
         networkMonitor = NetworkMonitor(this)
         networkMonitor.start()
 
-        // Whenever connectivity flips back on, flush anything queued while offline.
+        // Flush queued fixes whenever connectivity returns
         scope.launch {
             var wasOnline = true
             GuardianState.isOnline.collect { online ->
@@ -113,13 +154,20 @@ class LocationTrackingService : Service() {
             }
         }
 
-        // Dynamically adapt location intervals when journey state, risk level, or alert status changes
+        // Adapt intervals dynamically for journey/risk/alert/live-sharing changes
         scope.launch {
             combine(
                 GuardianState.activeJourney,
                 GuardianState.riskLevel,
-                GuardianState.isAlerting
-            ) { _, _, _ -> Unit }.collect {
+                GuardianState.isAlerting,
+                GuardianState.locationSharing
+            ) { _, _, _, share -> share }.collect { share ->
+                updateNotification()
+                if (share.isActive && EmergencyLocationSharingManager.checkExpiryAndAutoStop(this@LocationTrackingService)) {
+                    scope.launch {
+                        EmergencyLocationSharingManager.stopSharing(this@LocationTrackingService, "expired")
+                    }
+                }
                 applyAdaptiveLocationUpdates()
             }
         }
@@ -133,14 +181,63 @@ class LocationTrackingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = NotificationCompat.Builder(this, SafeHerApp.MONITOR_CHANNEL_ID)
-            .setContentTitle("SafeHer+ is watching over you")
-            .setContentText("Adaptive location safety monitoring active")
-            .setSmallIcon(R.drawable.ic_shield)
-            .setOngoing(true)
-            .build()
-        startForeground(1001, notification)
+        val hasPerm = EmergencyLocationSharingManager.hasLocationPermission(this)
+        val notification = buildForegroundNotification()
 
+        try {
+            if (hasPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Foreground location service permission denied: ${e.message}")
+            GuardianState.setLocationProviderStatus("PERMISSION_DENIED")
+            GuardianState.setAssessmentUnavailable("Location permission required for background tracking")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        when (intent?.action) {
+            ACTION_STOP_EMERGENCY_SHARING -> {
+                if (GuardianState.locationSharing.value.isActive) {
+                    val pubId = GuardianState.locationSharing.value.sessionPublicId
+                    GuardianState.updateLocationSharing(
+                        com.safeher.app.data.LocationSharingUiState(isActive = false, lastStatusLabel = "STOPPED")
+                    )
+                    scope.launch {
+                        if (GuardianState.isOnline.value && !Session.token.isNullOrBlank()) {
+                            runCatching {
+                                RetrofitClient.api.stopLocationSharing(
+                                    Session.bearer,
+                                    LocationShareStopRequest(session_public_id = pubId, resolution_status = "stopped")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            ACTION_START_EMERGENCY_SHARING -> {
+                val requestedSec = intent.getIntExtra(EXTRA_SHARE_INTERVAL_SECONDS, 10)
+                val cur = GuardianState.locationSharing.value
+                if (!cur.isActive) {
+                    GuardianState.updateLocationSharing(
+                        cur.copy(
+                            isActive = true,
+                            intervalSeconds = EmergencyLocationSharingPolicy.sanitizeIntervalSeconds(requestedSec),
+                            lastStatusLabel = "ACTIVE"
+                        )
+                    )
+                }
+            }
+        }
+
+        updateNotification()
         applyAdaptiveLocationUpdates(force = true)
         requestActiveSingleFix()
         ensureNativeLocationFallback()
@@ -148,34 +245,74 @@ class LocationTrackingService : Service() {
         return START_STICKY
     }
 
+    private fun buildForegroundNotification(): Notification {
+        val shareState = GuardianState.locationSharing.value
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(this, SafeHerApp.MONITOR_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setContentIntent(openAppIntent)
+            .setOngoing(true)
+
+        if (shareState.isActive) {
+            val expTime = if (shareState.expiresAtEpochMs > 0L) {
+                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(shareState.expiresAtEpochMs))
+            } else "--"
+            val statusSub = shareState.warning
+                ?: "Updating every ${shareState.intervalSeconds}s · Auto-stops at $expTime"
+            val stopIntent = PendingIntent.getService(
+                this,
+                1002,
+                Intent(this, LocationTrackingService::class.java).apply { action = ACTION_STOP_EMERGENCY_SHARING },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder
+                .setContentTitle("🔴 Live Emergency Location Sharing Active")
+                .setContentText(statusSub)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .addAction(0, "Stop Sharing", stopIntent)
+        } else {
+            builder
+                .setContentTitle("SafeHer+ is watching over you")
+                .setContentText("Adaptive location safety monitoring active")
+        }
+        return builder.build()
+    }
+
+    private fun updateNotification() {
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildForegroundNotification())
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun requestActiveSingleFix() {
-        val hasFine = ContextCompat.checkSelfPermission(
-            this, android.Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        val hasCoarse = ContextCompat.checkSelfPermission(
-            this, android.Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasFine && !hasCoarse) {
+        if (!EmergencyLocationSharingManager.hasLocationPermission(this)) {
+            GuardianState.setLocationProviderStatus("PERMISSION_DENIED")
             GuardianState.setAssessmentUnavailable("Location permission not granted")
             return
         }
+        if (!EmergencyLocationSharingManager.isGpsEnabled(this)) {
+            GuardianState.setLocationProviderStatus("GPS_DISABLED")
+        }
 
-        // First read cached fix if available, then actively request a fresh current fix
+        val hasFine = ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
         runCatching {
             fusedClient.lastLocation.addOnSuccessListener { loc ->
-                if (loc != null) {
-                    GuardianState.updateLastLocation(loc.latitude, loc.longitude)
-                    handleFix(loc.latitude, loc.longitude, loc.speed.toDouble())
-                }
+                if (loc != null) processLocationFix(loc)
             }
             val priority = if (hasFine) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
             fusedClient.getCurrentLocation(priority, null)
                 .addOnSuccessListener { loc ->
-                    if (loc != null) {
-                        GuardianState.updateLastLocation(loc.latitude, loc.longitude)
-                        handleFix(loc.latitude, loc.longitude, loc.speed.toDouble())
-                    }
+                    if (loc != null) processLocationFix(loc)
                 }
                 .addOnFailureListener { e ->
                     Log.w(TAG, "getCurrentLocation failed: ${e.message}")
@@ -201,10 +338,7 @@ class LocationTrackingService : Service() {
             if (hasFine && mgr.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 mgr.requestLocationUpdates(LocationManager.GPS_PROVIDER, 10_000L, 5f, nativeListener, mainLooper)
                 mgr.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { loc ->
-                    if (GuardianState.lastLocation.value == null) {
-                        GuardianState.updateLastLocation(loc.latitude, loc.longitude)
-                        handleFix(loc.latitude, loc.longitude, loc.speed.toDouble())
-                    }
+                    if (GuardianState.lastLocation.value == null) processLocationFix(loc)
                 }
                 nativeRegistered = true
             }
@@ -219,32 +353,28 @@ class LocationTrackingService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun applyAdaptiveLocationUpdates(force: Boolean = false) {
-        val hasFine = ContextCompat.checkSelfPermission(
-            this, android.Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        val hasCoarse = ContextCompat.checkSelfPermission(
-            this, android.Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (!hasFine && !hasCoarse) {
+        if (!EmergencyLocationSharingManager.hasLocationPermission(this)) {
+            GuardianState.setLocationProviderStatus("PERMISSION_DENIED")
             GuardianState.setAssessmentUnavailable("Location permission denied")
             return
         }
 
         val powerManager = getSystemService(PowerManager::class.java)
         val isPowerSave = powerManager?.isPowerSaveMode ?: false
-
         val activeJ = GuardianState.activeJourney.value
         val isDeviated = activeJ?.status?.equals("alerted", ignoreCase = true) == true
         val isAlerting = GuardianState.isAlerting.value
         val riskLevel = GuardianState.riskLevel.value
+        val shareState = GuardianState.locationSharing.value
 
         val newConfig = AdaptiveMonitoringPolicy.computeConfig(
             hasActiveJourney = activeJ != null,
             isRouteDeviated = isDeviated,
             isAlertingOrEmergency = isAlerting,
             riskLevel = riskLevel,
-            isPowerSaveMode = isPowerSave
+            isPowerSaveMode = isPowerSave,
+            isLiveSharingActive = shareState.isActive,
+            liveSharingIntervalMs = shareState.intervalSeconds * 1000L
         )
 
         if (!force && activeConfig?.locationIntervalMs == newConfig.locationIntervalMs &&
@@ -263,23 +393,167 @@ class LocationTrackingService : Service() {
             fusedClient.removeLocationUpdates(locationCallback)
             fusedClient.requestLocationUpdates(request, locationCallback, mainLooper)
         } catch (e: SecurityException) {
+            GuardianState.setLocationProviderStatus("PERMISSION_DENIED")
             GuardianState.setAssessmentUnavailable("Location permission revoked: ${e.message}")
         }
     }
 
-    private fun handleFix(lat: Double, lng: Double, speedMps: Double) {
+    private fun processLocationFix(location: Location) {
+        val lat = location.latitude
+        val lng = location.longitude
+        if (!EmergencyLocationSharingPolicy.isValidCoordinate(lat, lng)) {
+            Log.w(TAG, "Ignoring invalid GPS coordinate fix ($lat, $lng)")
+            return
+        }
+        val accuracyM: Float? = if (location.hasAccuracy()) location.accuracy else null
+        val speedMps = location.speed.toDouble()
+        val fixMs = if (location.time > 0L) location.time else System.currentTimeMillis()
+
+        val shareState = GuardianState.locationSharing.value
+        if (!EmergencyLocationSharingPolicy.isAccuracyAcceptable(accuracyM)) {
+            GuardianState.setLocationProviderStatus("POOR_ACCURACY")
+            if (shareState.isActive) {
+                GuardianState.updateLocationSharing(
+                    shareState.copy(
+                        warning = "GPS fix accuracy too low (±${accuracyM?.toInt() ?: 0}m) — waiting for clearer signal"
+                    )
+                )
+            }
+            return
+        }
+
+        GuardianState.updateLastLocation(lat, lng, accuracyM, speedMps, fixMs)
+        if (shareState.isActive) {
+            GuardianState.updateLocationSharing(
+                shareState.copy(
+                    googleMapsUrl = EmergencyLocationSharingPolicy.buildGoogleMapsUrl(lat, lng),
+                    warning = null
+                )
+            )
+        }
+        handleFix(lat, lng, accuracyM, speedMps, fixMs)
+    }
+
+    private fun handleFix(
+        lat: Double,
+        lng: Double,
+        accuracyM: Float?,
+        speedMps: Double,
+        fixEpochMs: Long
+    ) {
         scope.launch {
             val dao = AppDatabase.getInstance(applicationContext).queuedLocationDao()
+            val shareState = GuardianState.locationSharing.value
+            val clientUuid = UUID.randomUUID().toString()
+            val isoTs = EmergencyLocationSharingPolicy.formatUtcIso(fixEpochMs)
 
-            if (GuardianState.isOnline.value) {
+            if (shareState.isActive && EmergencyLocationSharingManager.checkExpiryAndAutoStop(this@LocationTrackingService)) {
+                EmergencyLocationSharingManager.stopSharing(this@LocationTrackingService, "expired")
+            }
+
+            val currentShare = GuardianState.locationSharing.value
+            if (currentShare.isActive) {
+                if (GuardianState.isOnline.value && !Session.token.isNullOrBlank()) {
+                    val shareRes = runCatching {
+                        RetrofitClient.api.updateSharedLocation(
+                            Session.bearer,
+                            LocationShareUpdateRequest(
+                                session_public_id = currentShare.sessionPublicId,
+                                client_id = clientUuid,
+                                lat = lat,
+                                lng = lng,
+                                accuracy_m = accuracyM?.toDouble(),
+                                speed_mps = speedMps,
+                                was_offline = false,
+                                timestamp = isoTs
+                            )
+                        )
+                    }
+                    val resp = shareRes.getOrNull()
+                    if (resp != null) {
+                        if (!resp.session_active && EmergencyLocationSharingPolicy.shouldAutoStopForServerStatus(resp.status)) {
+                            EmergencyLocationSharingManager.clearLocalSharingState(
+                                this@LocationTrackingService,
+                                resp.status.uppercase(Locale.US)
+                            )
+                            return@launch
+                        }
+                        GuardianState.updateLocationSharing(
+                            currentShare.copy(
+                                lastSyncedAtEpochMs = System.currentTimeMillis(),
+                                isProvisionalOffline = false,
+                                googleMapsUrl = resp.google_maps_url
+                                    ?: EmergencyLocationSharingPolicy.buildGoogleMapsUrl(lat, lng),
+                                warning = resp.warning,
+                                lastStatusLabel = "ACTIVE"
+                            )
+                        )
+                        GuardianState.setQueuedPoints(dao.count())
+                        return@launch
+                    }
+                }
+
+                // Offline or backend failure while live sharing -> queue fix locally & schedule sync
+                dao.insert(
+                    QueuedLocationEntity(
+                        lat = lat,
+                        lng = lng,
+                        capturedAtEpochMs = fixEpochMs,
+                        accuracyM = accuracyM,
+                        speedMps = speedMps,
+                        clientId = clientUuid,
+                        sharingSessionId = currentShare.sessionPublicId
+                    )
+                )
+                GuardianState.updateLocationSharing(
+                    currentShare.copy(
+                        isProvisionalOffline = true,
+                        warning = "Network/backend unavailable — queuing updates offline",
+                        lastStatusLabel = "ACTIVE_OFFLINE_QUEUE"
+                    )
+                )
+                GuardianState.setQueuedPoints(dao.count())
+                scheduleSync()
+                return@launch
+            }
+
+            if (GuardianState.isOnline.value && !Session.token.isNullOrBlank()) {
                 val ok = runCatching {
-                    RetrofitClient.api.pingLocation(Session.bearer, SafeHerLocationRequest(lat, lng, speedMps))
+                    RetrofitClient.api.pingLocation(
+                        Session.bearer,
+                        SafeHerLocationRequest(
+                            lat = lat,
+                            lng = lng,
+                            speed_mps = speedMps,
+                            timestamp = isoTs,
+                            client_id = clientUuid,
+                            accuracy_m = accuracyM?.toDouble()
+                        )
+                    )
                 }.isSuccess
                 if (!ok) {
-                    dao.insert(QueuedLocationEntity(lat = lat, lng = lng, capturedAtEpochMs = System.currentTimeMillis()))
+                    dao.insert(
+                        QueuedLocationEntity(
+                            lat = lat,
+                            lng = lng,
+                            capturedAtEpochMs = fixEpochMs,
+                            accuracyM = accuracyM,
+                            speedMps = speedMps,
+                            clientId = clientUuid
+                        )
+                    )
                 }
             } else {
-                dao.insert(QueuedLocationEntity(lat = lat, lng = lng, capturedAtEpochMs = System.currentTimeMillis()))
+                dao.insert(
+                    QueuedLocationEntity(
+                        lat = lat,
+                        lng = lng,
+                        capturedAtEpochMs = fixEpochMs,
+                        accuracyM = accuracyM,
+                        speedMps = speedMps,
+                        clientId = clientUuid
+                    )
+                )
             }
             GuardianState.setQueuedPoints(dao.count())
         }
@@ -289,7 +563,11 @@ class LocationTrackingService : Service() {
         val request = OneTimeWorkRequestBuilder<LocationSyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-        WorkManager.getInstance(applicationContext).enqueue(request)
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            "safeher_location_flush",
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
     }
 
     override fun onDestroy() {

@@ -17,5 +17,9 @@ data class QueuedLocationEntity(
     val lat: Double,
     val lng: Double,
     val capturedAtEpochMs: Long,
-    val sentViaSms: Boolean = false
+    val sentViaSms: Boolean = false,
+    val accuracyM: Float? = null,
+    val speedMps: Double = 0.0,
+    val clientId: String = "",
+    val sharingSessionId: String? = null
 )

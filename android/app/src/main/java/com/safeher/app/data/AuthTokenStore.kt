@@ -18,6 +18,7 @@ private val Context.sessionDataStore by preferencesDataStore(name = "safeher_ses
 object AuthTokenStore {
 
     private val KEY_TOKEN = stringPreferencesKey("jwt_token")
+    private val KEY_DISPLAY_NAME = stringPreferencesKey("user_display_name")
 
     suspend fun load(context: Context): String? =
         context.applicationContext.sessionDataStore.data.first()[KEY_TOKEN]
@@ -25,6 +26,20 @@ object AuthTokenStore {
     suspend fun save(context: Context, token: String) {
         context.applicationContext.sessionDataStore.edit {
             it[KEY_TOKEN] = token
+        }
+    }
+
+    suspend fun loadDisplayName(context: Context): String =
+        context.applicationContext.sessionDataStore.data.first()[KEY_DISPLAY_NAME]
+            ?.takeIf { it.isNotBlank() }
+            ?: "SafeHer+ User"
+
+    suspend fun saveDisplayName(context: Context, name: String) {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) {
+            context.applicationContext.sessionDataStore.edit {
+                it[KEY_DISPLAY_NAME] = clean
+            }
         }
     }
 

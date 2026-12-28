@@ -40,7 +40,9 @@ object AdaptiveMonitoringPolicy {
         riskLevel: String,
         isPowerSaveMode: Boolean = false,
         batteryPercent: Int = 100,
-        userProfile: String = PROFILE_BALANCED
+        userProfile: String = PROFILE_BALANCED,
+        isLiveSharingActive: Boolean = false,
+        liveSharingIntervalMs: Long = 10_000L
     ): MonitoringRuntimeConfig {
 
         // 1. Critical Emergency Override: Highest priority, zero throttling
@@ -53,6 +55,20 @@ object AdaptiveMonitoringPolicy {
                 minInferenceIntervalMs = 2_000L,
                 motionDeltaThreshold = 1.0,
                 policyReason = "EMERGENCY_CRITICAL_OVERRIDE"
+            )
+        }
+
+        // 1b. Active Emergency Live Location Sharing Override: Configurable interval (5s..120s)
+        if (isLiveSharingActive) {
+            val safeInterval = liveSharingIntervalMs.coerceIn(5_000L, 120_000L)
+            return MonitoringRuntimeConfig(
+                locationIntervalMs = safeInterval,
+                minUpdateIntervalMs = (safeInterval / 2L).coerceAtLeast(2_500L),
+                locationPriority = Priority.PRIORITY_HIGH_ACCURACY,
+                sensorDelay = SensorManager.SENSOR_DELAY_UI,
+                minInferenceIntervalMs = safeInterval,
+                motionDeltaThreshold = 2.0,
+                policyReason = "LIVE_LOCATION_SHARING_ACTIVE"
             )
         }
 

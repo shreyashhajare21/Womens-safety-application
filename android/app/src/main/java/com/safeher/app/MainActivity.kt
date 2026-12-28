@@ -24,6 +24,7 @@ import com.safeher.app.service.LocationTrackingService
 import com.safeher.app.service.SensorMonitorService
 import com.safeher.app.service.VoiceTriggerService
 import com.safeher.app.ui.screens.AuthProfileScreen
+import com.safeher.app.ui.screens.EmergencyContactsScreen
 import com.safeher.app.ui.screens.GuardianStatusScreen
 import com.safeher.app.ui.screens.SafetyMapScreen
 import com.safeher.app.ui.theme.SafeHerPlusTheme
@@ -60,7 +61,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val requestCallPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
     private lateinit var journeyManager: JourneyManager
+    private var requestCancelReviewSignal by mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("EXTRA_REQUEST_CANCEL_REVIEW", false)) {
+            requestCancelReviewSignal = true
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,7 +82,11 @@ class MainActivity : ComponentActivity() {
         ensurePermissionsThenStart()
 
         val eventType = intent?.getStringExtra("EXTRA_EVENT_TYPE")
-        val initialTab = if (eventType != null) 1 else 0
+        val defaultTab = if (eventType != null) 1 else 0
+        val initialTab = intent?.getIntExtra("EXTRA_INITIAL_TAB", defaultTab) ?: defaultTab
+        if (intent?.getBooleanExtra("EXTRA_REQUEST_CANCEL_REVIEW", false) == true) {
+            requestCancelReviewSignal = true
+        }
 
         setContent {
             SafeHerPlusTheme {
@@ -93,7 +111,7 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = selectedTab == 1,
                                 onClick = { selectedTab = 1 },
-                                label = { Text("Safety Map", fontSize = 12.sp) },
+                                label = { Text("Map", fontSize = 11.sp) },
                                 icon = { Text("🗺️") },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedTextColor = Color.White,
@@ -104,7 +122,18 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = selectedTab == 2,
                                 onClick = { selectedTab = 2 },
-                                label = { Text("Security", fontSize = 12.sp) },
+                                label = { Text("Contacts", fontSize = 11.sp) },
+                                icon = { Text("👥") },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedTextColor = Color.White,
+                                    unselectedTextColor = Color.Gray,
+                                    indicatorColor = Color(0xFF2D3748)
+                                )
+                            )
+                            NavigationBarItem(
+                                selected = selectedTab == 3,
+                                onClick = { selectedTab = 3 },
+                                label = { Text("Security", fontSize = 11.sp) },
                                 icon = { Text("🔐") },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedTextColor = Color.White,
@@ -145,6 +174,8 @@ class MainActivity : ComponentActivity() {
                                     explanation = explanation,
                                     assessmentState = assessmentState,
                                     dataQualityStatus = dataQuality,
+                                    openCancelProtectionPrompt = requestCancelReviewSignal,
+                                    onCancelProtectionPromptHandled = { requestCancelReviewSignal = false },
                                     onManualSosTrigger = {
                                         val loc = GuardianState.lastLocation.value
                                         com.safeher.app.service.EscalationManager.raiseImmediate(
@@ -180,6 +211,11 @@ class MainActivity : ComponentActivity() {
                                 SafetyMapScreen(journeyManager = journeyManager)
                             }
                             2 -> {
+                                EmergencyContactsScreen(
+                                    onNavigateToGuardianTab = { selectedTab = 0 }
+                                )
+                            }
+                            3 -> {
                                 AuthProfileScreen()
                             }
                         }
@@ -194,7 +230,6 @@ class MainActivity : ComponentActivity() {
         val needed = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.SEND_SMS,
             Manifest.permission.RECORD_AUDIO
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
